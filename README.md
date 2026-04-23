@@ -4,6 +4,53 @@ AI Analyst is a full-stack portfolio intelligence app for retail investors. It c
 
 The project started as a monolithic Flask app and was progressively rebuilt into a modular, test-backed, Dockerized application with PostgreSQL, migrations, production hardening, and a richer user experience across the core analyst flows.
 
+## Live Demo
+
+- GitHub repository: [AI-Finance-Analyst](https://github.com/Kartiksaini08/AI-Finance-Analyst)
+- Public app: Coming soon
+
+## Resume-Style Impact Summary
+
+- Built a production-minded AI finance application that combines market research, portfolio analytics, watchlists, alerts, and AI-assisted decision support in one product
+- Refactored the backend from a single-file Flask prototype into a modular architecture with blueprints, service layers, PostgreSQL, Alembic migrations, Docker, and automated tests
+- Improved runtime resilience with market-data caching, stale quote fallback handling, health endpoints, startup validation, and rate limiting for deployment readiness
+
+## Key Engineering Highlights
+
+- Re-architected a monolithic Flask app into modular blueprints, services, and reusable utilities
+- Migrated persistence from legacy SQLite to PostgreSQL with Alembic migrations and one-time data migration tooling
+- Built AI-assisted workflows for stock analysis, portfolio review, rebalancing, watchlist ranking, daily briefings, and contextual chat
+- Added quote caching, last-known-good stale fallback handling, and batched quote reads to improve resilience under market API rate limits
+- Hardened the app for deployment with Docker, Gunicorn, health endpoints, startup validation, secure production config, and lightweight rate limiting
+- Added automated tests covering auth, portfolio flows, alerts, stock detail, rebalancing, market data cache behavior, and production hardening
+
+## Product Preview
+
+Screenshots can be added here after public deployment. The best images to include will be:
+
+- Dashboard overview
+- Portfolio analytics and charts
+- Watchlist ranking
+- Stock comparison page
+- Floating AI analyst chat
+
+## Architecture At A Glance
+
+```mermaid
+flowchart TD
+    U["User"] --> UI["Flask + Jinja UI"]
+    UI --> R["Blueprint Routes"]
+    R --> S["Service Layer"]
+    R --> DB["PostgreSQL"]
+    S --> AI["Gemini / OpenAI Provider Layer"]
+    S --> MD["Market Data Utilities"]
+    MD --> AV["Alpha Vantage"]
+    MD --> CACHE["Market Quote Cache"]
+    CACHE --> DB
+    S --> BG["Background Alert Worker"]
+    BG --> DB
+```
+
 ## What It Does
 
 - Search stocks and generate AI-backed research summaries
@@ -85,6 +132,45 @@ Flask app
 - Infra: Docker, Docker Compose, Gunicorn
 - Testing: Pytest
 
+## Skills And Technologies Used
+
+### Backend And APIs
+- Python
+- Flask
+- SQLAlchemy
+- Flask-JWT-Extended
+- Flask-Migrate
+- Flask-Caching
+- REST-style API design
+
+### Data And Infrastructure
+- PostgreSQL
+- Alembic migrations
+- Docker
+- Docker Compose
+- Gunicorn
+- Environment-based configuration
+
+### AI And External Integrations
+- Gemini API integration
+- OpenAI-compatible provider integration path
+- Alpha Vantage market data integration
+- Fallback and resilience design for third-party APIs
+
+### Frontend And UX
+- Jinja templating
+- Bootstrap
+- Custom CSS
+- Vanilla JavaScript
+- Chart.js
+- Mobile and interaction polish
+
+### Engineering Practices
+- Automated testing with Pytest
+- Production hardening
+- Error handling and health checks
+- Feature-driven iterative product development
+
 ## Engineering Highlights
 
 - Migrated from a single-file Flask app to modular blueprints and service layers
@@ -161,13 +247,22 @@ This project reflects more than feature implementation. It shows iterative produ
 - shipping both backend correctness and frontend polish
 - preparing the app for real deployment rather than stopping at a local demo
 
-## Future Improvements
+## Roadmap
 
-- Public cloud deployment
-- Stronger market data provider strategy beyond free-tier limits
-- Deeper observability and monitoring
-- More advanced analytics and onboarding flows
-- Richer AI agent workflows for portfolio decision support
+### Near-Term
+- Deploy the app publicly with managed PostgreSQL and environment-based secret management
+- Add real product screenshots and a live demo link to the repository
+- Improve market-data resilience further with stronger provider strategy and background quote refresh
+
+### Product Expansion
+- Add richer onboarding and first-session guidance for new users
+- Deepen portfolio analytics with more advanced exposure, risk, and allocation views
+- Extend AI workflows with stronger research memory and more actionable decision support
+
+### Production Maturity
+- Add deeper observability, monitoring, and alerting for deployed environments
+- Strengthen deployment automation and operational reliability
+- Continue improving security, scalability, and external API fault tolerance
 
 ## License
 
