@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="content-band">
+  <div class="container">
+    <section class="history-hero">
+      <div class="page-header-row history-hero-head">
+        <div>
+          <p class="eyebrow">Saved research</p>
+          <h1>Analysis History</h1>
+          <p class="brief-text">A running research journal for {{ username }}, with your latest AI notes ready to revisit.</p>
+        </div>
+      </div>
+      <div class="history-hero-strip">
+        <div>
+          <span>Saved notes</span>
+          <strong>{{ items|length }}</strong>
+        </div>
+        <div>
+          <span>Latest ticker</span>
+          <strong>{{ items[0].ticker if items else "N/A" }}</strong>
+        </div>
+        <div>
+          <span>Use case</span>
+          <strong>Review, compare, revisit</strong>
+        </div>
+        <div>
+          <span>Scope</span>
+          <strong>Recent 50 analyses</strong>
+        </div>
+      </div>
+    </section>
+
+    <section class="dashboard-panel history-board-panel">
+      <div class="panel-head">
+        <div>
+          <h2>Saved AI notes</h2>
+          <span class="panel-subtitle">Reopen old thinking before making a fresh decision.</span>
+        </div>
+      </div>
+
+      <div class="history-list">
+        {% for it in items %}
+        <article class="history-item history-note-card">
+          <div class="history-meta">
+            <div class="history-meta-main">
+              <a class="ticker-chip ticker-link" href="{{ url_for('main.stock_detail_page', ticker=it.ticker) }}">{{ it.ticker }}</a>
+              <strong>{{ it.created_at.strftime("%Y-%m-%d") }}</strong>
+            </div>
+            <span>{{ it.created_at.strftime("%H:%M:%S UTC") }}</span>
+          </div>
+          <div class="history-snippet ai-snippet-block">{{ it.analysis[:600] }}</div>
+        </article>
+        {% else %}
+        <div class="empty-panel actionable-empty">
+          <strong>No history yet</strong>
+          <span>Analyze a ticker to save your first AI summary and start building a reusable research trail.</span>
+          <a class="btn btn-primary" href="{{ url_for('main.index') }}">Analyze stock</a>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+  </div>
+</section>
+{% endblock %}

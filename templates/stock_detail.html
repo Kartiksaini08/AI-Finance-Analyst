@@ -1,0 +1,348 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="market-brief stock-hero">
+  <div class="container">
+    <div class="brief-grid">
+      <div class="brief-copy">
+        <p class="eyebrow">Stock detail</p>
+        <h1>{{ stock.company or ticker }} <span>{{ ticker }}</span></h1>
+        <p class="brief-text">Use this page to review quote data, price history, AI notes, watchlist status, alerts, and recent transactions for one ticker.</p>
+        <div class="summary-bar stock-summary-bar">
+          <div>
+            <span>Price</span>
+            <strong>{% if stock.price != "N/A" %}${{ stock.price }}{% else %}N/A{% endif %}</strong>
+          </div>
+          <div>
+            <span>Change</span>
+            <strong class="{% if stock.change_pct is number and stock.change_pct > 0 %}metric-up{% elif stock.change_pct is number and stock.change_pct < 0 %}metric-down{% else %}metric-flat{% endif %}">
+              {{ stock.change_pct }}{% if stock.change_pct != "N/A" %}%{% endif %}
+            </strong>
+          </div>
+          <div>
+            <span>P/E</span>
+            <strong>{{ stock.pe_ratio or "N/A" }}</strong>
+          </div>
+          <div>
+            <span>Beta</span>
+            <strong>{{ stock.beta or "N/A" }}</strong>
+          </div>
+          <div>
+            <span>Sector</span>
+            <strong>{{ stock.sector or "N/A" }}</strong>
+          </div>
+          <div>
+            <span>Source</span>
+            <strong>{{ stock.data_source or "N/A" }}</strong>
+          </div>
+          <div>
+            <span>Market status</span>
+            <strong>
+              {% if stock.cache_status == "fresh" %}Fresh cache
+              {% elif stock.cache_status == "stale" %}Last known good
+              {% elif stock.cache_status == "live" %}Live refresh
+              {% else %}Fallback only{% endif %}
+            </strong>
+          </div>
+        </div>
+        <div class="header-actions">
+          {% if is_logged_in %}
+          <button class="btn btn-primary" id="detail-analyze-btn" type="button">Run AI analysis</button>
+          <button class="btn btn-outline-primary" id="detail-watchlist-btn" type="button">
+            {% if in_watchlist %}In watchlist{% else %}Add to watchlist{% endif %}
+          </button>
+          <button class="btn btn-outline-primary" id="detail-alert-btn" type="button">Create alert</button>
+          {% else %}
+          <a class="btn btn-primary" href="{{ url_for('ai.login') }}">Sign in to analyze</a>
+          <a class="btn btn-outline-primary" href="{{ url_for('ai.signup') }}">Create account</a>
+          {% endif %}
+        </div>
+        <div id="stock-detail-status" class="inline-status d-none"></div>
+      </div>
+      <div class="brief-image stock-brief-image" role="img" aria-label="Market chart and stock research workspace"></div>
+    </div>
+  </div>
+</section>
+
+<section class="content-band">
+  <div class="container">
+    <div class="dashboard-grid">
+      <section class="dashboard-panel">
+        <div class="panel-head">
+          <h2>Price history</h2>
+          <span class="panel-subtitle">Recent closing prices from the cached market feed.</span>
+        </div>
+        {% if stock.history_json %}
+        <div class="chart-box"><canvas id="stockHistoryChart"></canvas></div>
+        {% else %}
+        <div class="empty-panel actionable-empty">
+          <strong>No chart data yet</strong>
+          <span>Historical price data was not available from the current market source.</span>
+        </div>
+        {% endif %}
+      </section>
+
+      <section class="dashboard-panel">
+        <div class="panel-head">
+          <h2>Your position</h2>
+          <span class="panel-subtitle">Personal context for this ticker.</span>
+        </div>
+        <div class="analytics-list stock-detail-metrics">
+          <div>
+            <span>Watchlist</span>
+            <strong>{{ "Tracked" if in_watchlist else "Not tracked" }}</strong>
+          </div>
+          <div>
+            <span>Holding</span>
+            <strong>{% if holding %}{{ holding.quantity }} share(s){% else %}None{% endif %}</strong>
+          </div>
+          <div>
+            <span>Average cost</span>
+            <strong>{% if holding and holding.average_cost is not none %}${{ holding.average_cost }}{% else %}N/A{% endif %}</strong>
+          </div>
+          <div>
+            <span>Open alerts</span>
+            <strong>{{ active_alerts|length }}</strong>
+          </div>
+        </div>
+        {% if is_logged_in %}
+        <form id="detail-alert-form" class="detail-alert-form d-none">
+          <div>
+            <label class="form-label" for="detail-condition">Condition</label>
+            <select class="form-control" id="detail-condition">
+              <option value="ABOVE">Above</option>
+              <option value="BELOW">Below</option>
+            </select>
+          </div>
+          <div>
+            <label class="form-label" for="detail-target-price">Target price</label>
+            <input class="form-control" id="detail-target-price" type="number" step="0.01" placeholder="250">
+          </div>
+          <div class="form-action">
+            <button class="btn btn-success" type="submit">Save alert</button>
+          </div>
+        </form>
+        {% else %}
+        <div class="empty-panel actionable-empty">
+          <strong>Login for personal actions</strong>
+          <span>Create alerts, save AI research notes, and track this stock in your watchlist.</span>
+        </div>
+        {% endif %}
+      </section>
+    </div>
+
+    {% if is_logged_in %}
+    <div id="detail-analysis-panel" class="analysis-result d-none">
+      <h3>AI stock analysis</h3>
+      <div id="detail-analysis-status" class="inline-status d-none"></div>
+      <div id="detail-analysis-text" class="rich-ai-text"></div>
+    </div>
+    {% endif %}
+
+    <div class="dashboard-grid">
+      <section class="dashboard-panel">
+        <div class="panel-head">
+          <h2>Active alerts</h2>
+        </div>
+        {% if active_alerts %}
+        <div class="mini-list">
+          {% for alert in active_alerts %}
+          <div class="mini-row">
+            <span class="ticker-chip">{{ alert.ticker }}</span>
+            <div>
+              <strong>{{ alert.condition }} ${{ alert.target_price }}</strong>
+              <span>{% if alert.last_checked_price is not none %}Last checked ${{ alert.last_checked_price }}{% else %}Awaiting next check{% endif %}</span>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-panel actionable-empty">
+          <strong>No active alerts</strong>
+          <span>Create an alert to get notified when this stock hits your level.</span>
+        </div>
+        {% endif %}
+      </section>
+
+      <section class="dashboard-panel">
+        <div class="panel-head">
+          <h2>Recent AI notes</h2>
+        </div>
+        {% if recent_history %}
+        <div class="mini-list">
+          {% for item in recent_history %}
+          <div class="mini-row">
+            <span class="ticker-chip">{{ item.ticker }}</span>
+            <div>
+              <strong>{{ item.created_at.strftime("%Y-%m-%d") }}</strong>
+              <span class="ai-snippet">{{ item.analysis[:100] }}{% if item.analysis|length > 100 %}...{% endif %}</span>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-panel actionable-empty">
+          <strong>No AI notes yet</strong>
+          <span>Run an analysis to save a research note for this ticker.</span>
+        </div>
+        {% endif %}
+      </section>
+    </div>
+
+    <section class="dashboard-panel transaction-panel">
+      <div class="panel-head">
+        <h2>Recent transactions</h2>
+      </div>
+      {% if recent_transactions %}
+      <div class="table-surface">
+        <table class="table app-table">
+          <thead>
+            <tr><th>Date</th><th>Side</th><th>Quantity</th><th>Price</th><th>Total</th><th>Realized P/L</th></tr>
+          </thead>
+          <tbody>
+            {% for tx in recent_transactions %}
+            <tr>
+              <td>{{ tx.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+              <td><span class="status-pill">{{ tx.side }}</span></td>
+              <td>{{ tx.quantity }}</td>
+              <td>${{ tx.price }}</td>
+              <td>${{ tx.total }}</td>
+              <td>{% if tx.realized_pnl is not none %}${{ tx.realized_pnl }}{% else %}N/A{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-panel actionable-empty">
+        <strong>No transactions for {{ ticker }}</strong>
+        <span>Buy or sell activity for this ticker will appear here.</span>
+      </div>
+      {% endif %}
+    </section>
+  </div>
+</section>
+
+<script>
+const stockTicker = "{{ ticker }}";
+const stockHistory = {{ stock.history_json|tojson if stock.history_json else '[]' }};
+
+async function renderStockHistoryChart() {
+  const chartBox = document.getElementById("stockHistoryChart")?.closest(".chart-box");
+  if (!chartBox) return;
+  chartBox.classList.add("is-loading");
+  await loadChartJs();
+
+  const labels = stockHistory.map(point => point.Date || point.date || point.Datetime || "");
+  const closes = stockHistory.map(point => point.Close || point.close || 0);
+
+  new Chart(document.getElementById("stockHistoryChart"), {
+    type: "line",
+    data: {
+      labels,
+      datasets: [{
+        label: "Close",
+        data: closes,
+        borderColor: "#0f766e",
+        backgroundColor: "rgba(15, 118, 110, 0.12)",
+        fill: true,
+        tension: 0.24
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        x: { ticks: { maxTicksLimit: 6 } }
+      }
+    }
+  });
+
+  chartBox.classList.remove("is-loading");
+}
+
+renderWhenVisible(document.getElementById("stockHistoryChart"), function(){
+  renderStockHistoryChart().catch(function(error){
+    const chartBox = document.getElementById("stockHistoryChart")?.closest(".chart-box");
+    if (chartBox) chartBox.classList.remove("is-loading");
+    showToast(error.message || "Failed to load stock history chart", "error");
+  });
+});
+
+{% if is_logged_in %}
+document.getElementById("detail-watchlist-btn").addEventListener("click", async function(){
+  if (this.textContent.includes("In watchlist")) {
+    showToast("This ticker is already in your watchlist", "info");
+    return;
+  }
+  setButtonLoading(this, true, "Saving...");
+  clearInlineStatus("#stock-detail-status");
+  try {
+    await apiFetchJson("/api/watchlist", {
+      method: "POST",
+      body: JSON.stringify({ ticker: stockTicker })
+    });
+    this.textContent = "In watchlist";
+    showToast(`${stockTicker} added to watchlist`, "success");
+  } catch (error) {
+    showInlineStatus("#stock-detail-status", error.message || "Failed to add ticker", "error");
+    showToast(error.message || "Failed to add ticker", "error");
+  } finally {
+    setButtonLoading(this, false);
+  }
+});
+
+document.getElementById("detail-alert-btn").addEventListener("click", function(){
+  document.getElementById("detail-alert-form").classList.toggle("d-none");
+});
+
+document.getElementById("detail-alert-form").addEventListener("submit", async function(e){
+  e.preventDefault();
+  const button = this.querySelector("button[type='submit']");
+  const condition = document.getElementById("detail-condition").value;
+  const target_price = document.getElementById("detail-target-price").value;
+
+  setButtonLoading(button, true, "Saving...");
+  clearInlineStatus("#stock-detail-status");
+  try {
+    await apiFetchJson("/api/alerts", {
+      method: "POST",
+      body: JSON.stringify({ ticker: stockTicker, condition, target_price })
+    });
+    queueToastAndReload(`Alert created for ${stockTicker}`);
+  } catch (error) {
+    showInlineStatus("#stock-detail-status", error.message || "Failed to create alert", "error");
+    showToast(error.message || "Failed to create alert", "error");
+  } finally {
+    setButtonLoading(button, false);
+  }
+});
+
+document.getElementById("detail-analyze-btn").addEventListener("click", async function(){
+  const panel = document.getElementById("detail-analysis-panel");
+  const status = document.getElementById("detail-analysis-status");
+  const text = document.getElementById("detail-analysis-text");
+  panel.classList.remove("d-none");
+  setPanelLoading(panel, true, "Analyzing this stock...");
+  clearInlineStatus(status);
+  text.innerHTML = renderSkeletonParagraph(5);
+  setButtonLoading(this, true, "Analyzing...");
+
+  try {
+    const json = await apiFetchJson("/api/analyze", {
+      method: "POST",
+      body: JSON.stringify({ ticker: stockTicker })
+    }, { timeoutMs: 45000 });
+    text.innerHTML = formatRichAiText(json.insight);
+    showToast("AI analysis ready", "success");
+  } catch (error) {
+    text.innerHTML = "";
+    showInlineStatus(status, error.message || "Failed to analyze stock", "error");
+    showToast(error.message || "Failed to analyze stock", "error");
+  } finally {
+    setPanelLoading(panel, false);
+    setButtonLoading(this, false);
+  }
+});
+{% endif %}
+</script>
+{% endblock %}

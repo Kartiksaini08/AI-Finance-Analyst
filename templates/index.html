@@ -1,0 +1,188 @@
+
+{% extends "base.html" %}
+{% block content %}
+<section class="market-brief">
+  <div class="container">
+    <div class="brief-grid">
+      <div class="brief-copy">
+        <p class="eyebrow">AI market workspace</p>
+        <h1>Research stocks, save context, and review your portfolio in one place.</h1>
+        <p class="brief-text">Start with a ticker. Get a structured AI read on price action, fundamentals, risk, and time horizon.</p>
+        <form id="analyze-form" class="analysis-search">
+          <label class="visually-hidden" for="ticker">Ticker</label>
+          <input type="text" id="ticker" name="ticker" class="form-control" placeholder="Try AAPL, MSFT, NVDA" data-stock-suggest="single" autocomplete="off" required>
+          <button id="analyze-btn" class="btn btn-primary" type="submit">Analyze</button>
+        </form>
+        <p class="section-subtitle">Shortcut: press `/` to jump straight to ticker search.</p>
+        <div class="hero-mini-metrics">
+          <div>
+            <span>Coverage</span>
+            <strong>{{ default_stocks|length }} tracked names</strong>
+          </div>
+          <div>
+            <span>Focus</span>
+            <strong>Research, alerts, portfolio review</strong>
+          </div>
+          <div>
+            <span>Workflow</span>
+            <strong>Analyze, save, compare, act</strong>
+          </div>
+        </div>
+      </div>
+      <div class="brief-image" role="img" aria-label="Analyst desk with financial charts">
+        <div class="hero-floating-card">
+          <span class="hero-floating-label">Session snapshot</span>
+          <strong>Market pulse ready</strong>
+          <p>Scan the board, open a stock page, or jump straight into AI analysis.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="content-band">
+  <div class="container">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Live watchlist</p>
+        <h2>Popular Stocks</h2>
+        <p class="section-subtitle">A fast market snapshot for names most users start with.</p>
+      </div>
+      <span class="status-pill">Cached for speed</span>
+    </div>
+
+    <div class="table-surface">
+      <table class="table app-table">
+        <thead>
+          <tr>
+            <th>Ticker</th>
+            <th>Company</th>
+            <th>Price</th>
+            <th>Change (%)</th>
+            <th>P/E</th>
+            <th>Beta</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in default_stocks %}
+          <tr>
+            <td><a class="ticker-chip ticker-link" href="{{ url_for('main.stock_detail_page', ticker=s.ticker) }}">{{ s.ticker }}</a></td>
+            <td>{{ s.company or "-" }}</td>
+            <td>{% if s.price and s.price != "N/A" %}${{ s.price }}{% else %}N/A{% endif %}</td>
+            {% set change = s.change_pct if s.change_pct is number else 0 %}
+            <td class="{% if change > 0 %}metric-up{% elif change < 0 %}metric-down{% else %}metric-flat{% endif %}">
+              {{ s.change_pct or "N/A" }}%
+            </td>
+            <td>{{ s.pe_ratio or "N/A" }}</td>
+            <td>{{ s.beta or "N/A" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div id="analysis-area" class="analysis-result analysis-result-shell" style="display:none;">
+      <div class="analysis-result-head">
+        <div>
+          <p class="eyebrow">Analysis</p>
+          <h3 id="analysis-title"></h3>
+        </div>
+        <span class="status-pill">AI generated</span>
+      </div>
+      <div id="analysis-status" class="inline-status d-none"></div>
+      <div id="analysis-insight"></div>
+
+      <h4>Price and summary</h4>
+      <div id="analysis-stock" class="metric-strip"></div>
+
+      <h4>Recent history</h4>
+      <div id="history-preview" class="history-preview"></div>
+    </div>
+  </div>
+</section>
+
+<script>
+document.getElementById("analyze-form").addEventListener("submit", async function(e){
+  e.preventDefault();
+  const ticker = document.getElementById("ticker").value.trim().toUpperCase();
+  if (!ticker) return;
+  const payload = { ticker };
+  
+  const button = document.getElementById("analyze-btn");
+  const status = document.getElementById("analysis-status");
+  const area = document.getElementById("analysis-area");
+  area.style.display = "block";
+  setPanelLoading(area, true, "Building your stock brief...");
+  clearInlineStatus(status);
+  document.getElementById("analysis-title").innerText = ticker;
+  document.getElementById("analysis-insight").innerHTML = renderSkeletonParagraph(4);
+  document.getElementById("analysis-stock").innerHTML = renderSkeletonParagraph(2);
+  document.getElementById("history-preview").innerHTML = `
+    <div class="table-surface">
+      <table class="table app-table skeleton-table">
+        <tbody>${renderSkeletonRows(4, 4)}</tbody>
+      </table>
+    </div>
+  `;
+  showInlineStatus(status, "Fetching market data and asking the AI analyst...", "info");
+  setButtonLoading(button, true, "Analyzing...");
+
+  try {
+    const json = await apiFetchJson("/api/analyze", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }, { timeoutMs: 45000 });
+    clearInlineStatus(status);
+    document.getElementById("analysis-title").innerText = json.stock.company + " (" + json.stock.ticker + ")";
+    //document.getElementById("analysis-insight").innerText = json.insight || "No insight available.";
+    window.location.href = "/insight_summary";
+    document.getElementById("analysis-insight").innerHTML = `
+  <a href="/insight_summary" class="btn btn-primary">View Full AI Insight</a>
+`;
+
+    // --- UX Improvement: Dynamic Color for Analysis Summary ---
+    const price = json.stock.price || "N/A";
+    const change = json.stock.change_pct || "N/A";
+    const pe = json.stock.pe_ratio || "N/A";
+    let changeColor = 'black';
+
+    // Determine color based on change percentage
+    if (change !== "N/A" && !isNaN(parseFloat(change))) {
+        changeColor = (parseFloat(change) > 0) ? 'green' : (parseFloat(change) < 0) ? 'red' : 'black';
+    }
+
+    // Use innerHTML to inject the colored span
+    document.getElementById("analysis-stock").innerHTML = 
+        `Price: $${price}   
+         Change: <span style="font-weight: bold; color:${changeColor}">${change}%</span>   
+         P/E: ${pe}`;
+
+
+    // --- History Preview Generation ---
+    const hp = json.history_preview || [];
+    let html = "<table class='table app-table table-sm'><thead><tr>";
+    if (hp.length > 0) {
+      Object.keys(hp[0]).forEach(k => { html += "<th>" + k + "</th>" });
+      html += "</tr></thead><tbody>";
+      hp.forEach(r => {
+        html += "<tr>";
+        Object.keys(r).forEach(k => html += "<td>" + (r[k] === null ? "" : String(r[k]).slice(0,20)) + "</td>");
+        html += "</tr>";
+      });
+      html += "</tbody></table>";
+    } else {
+      html = "<p>No recent history available.</p>"
+    }
+    document.getElementById("history-preview").innerHTML = html;
+
+  } catch (error) {
+    document.getElementById("analysis-title").innerText = "Analysis unavailable";
+    showInlineStatus(status, error.message || "Could not complete analysis.", "error");
+    showToast(error.message || "Could not complete analysis.", "error");
+  } finally {
+    setPanelLoading(area, false);
+    setButtonLoading(button, false);
+  }
+});
+</script>
+{% endblock %}

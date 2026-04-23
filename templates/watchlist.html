@@ -1,0 +1,313 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="content-band">
+  <div class="container">
+    <section class="watchlist-hero">
+      <div class="page-header-row watchlist-hero-head">
+        <div>
+          <p class="eyebrow">Personal market board</p>
+          <h1>Watchlist</h1>
+          <p class="brief-text">Collect research candidates, refresh their signals, and focus your attention on the names worth deeper work.</p>
+        </div>
+      </div>
+      <div class="watchlist-hero-strip">
+        <div>
+          <span>Tracked names</span>
+          <strong>{{ watchlist|length }}</strong>
+        </div>
+        <div>
+          <span>Held names flagged</span>
+          <strong>{{ ranking|selectattr("already_held")|list|length }}</strong>
+        </div>
+        <div>
+          <span>Top candidate</span>
+          <strong>{{ ranking[0].ticker if ranking else "N/A" }}</strong>
+        </div>
+        <div>
+          <span>Research mode</span>
+          <strong>Ranking + fundamentals</strong>
+        </div>
+      </div>
+    </section>
+
+    <section class="watchlist-action-grid">
+      <form id="watchlist-form" class="holding-form watchlist-form-panel">
+        <div class="watchlist-form-copy">
+          <p class="eyebrow">Add coverage</p>
+          <h2>Add a ticker</h2>
+          <p>Save a new name to your research board and let the ranking model score it against your current portfolio.</p>
+        </div>
+        <div>
+          <label class="form-label" for="watchlist-ticker">Ticker</label>
+          <input type="text" class="form-control" id="watchlist-ticker" placeholder="AAPL" data-stock-suggest="single" autocomplete="off" required>
+        </div>
+        <div class="form-action">
+          <button class="btn btn-success" type="submit">Add ticker</button>
+        </div>
+        <div class="form-example-grid watchlist-example-grid">
+          <button type="button" class="form-example-card watchlist-example-card" data-target="#watchlist-ticker" data-value="AAPL">
+            <span class="form-example-label">Large cap base</span>
+            <strong>AAPL</strong>
+            <p>Start with a high-liquidity name for broad market context.</p>
+          </button>
+          <button type="button" class="form-example-card watchlist-example-card" data-target="#watchlist-ticker" data-value="NVDA">
+            <span class="form-example-label">AI momentum</span>
+            <strong>NVDA</strong>
+            <p>Track a high-beta leader when you want growth and volatility in view.</p>
+          </button>
+          <button type="button" class="form-example-card watchlist-example-card" data-target="#watchlist-ticker" data-value="JPM">
+            <span class="form-example-label">Sector balance</span>
+            <strong>JPM</strong>
+            <p>Add a financial name to compare against your tech-heavy ideas.</p>
+          </button>
+        </div>
+      </form>
+
+      <section class="dashboard-panel watchlist-side-panel">
+        <div class="panel-head">
+          <div>
+            <h2>Research workflow</h2>
+            <span class="panel-subtitle">Use this board to separate curiosity from conviction.</span>
+          </div>
+        </div>
+        <div class="mini-list">
+          <div class="mini-row">
+            <span class="ticker-chip">Rank</span>
+            <div>
+              <strong>Refresh priorities</strong>
+              <span>Let the AI ranking sort the list by fit, valuation, and volatility.</span>
+            </div>
+          </div>
+          <div class="mini-row">
+            <span class="ticker-chip">Inspect</span>
+            <div>
+              <strong>Open stock pages</strong>
+              <span>Jump into company detail before adding anything to the portfolio.</span>
+            </div>
+          </div>
+          <div class="mini-row">
+            <span class="ticker-chip">Decide</span>
+            <div>
+              <strong>Promote or remove</strong>
+              <span>Keep the list focused so it stays useful instead of noisy.</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <div id="watchlist-status" class="inline-status d-none"></div>
+
+    <section class="dashboard-panel watchlist-ranking-panel">
+      <div class="panel-head">
+        <div>
+          <h2>AI watchlist ranking</h2>
+          <span class="panel-subtitle">Ranked by valuation, volatility, recent move, and diversification fit.</span>
+        </div>
+        <button class="btn btn-outline-primary" id="refresh-ranking" type="button">Refresh ranking</button>
+      </div>
+      <div id="ranking-list" class="ranking-list">
+        {% for item in ranking %}
+        <article class="ranking-card">
+          <div class="ranking-card-head">
+            <div>
+              <a class="ticker-chip ticker-link" href="{{ url_for('main.stock_detail_page', ticker=item.ticker) }}">{{ item.ticker }}</a>
+              {% if item.already_held %}<span class="status-pill">Already held</span>{% endif %}
+            </div>
+            <strong>{{ item.score }}/5</strong>
+          </div>
+          <h3>{{ item.company }}</h3>
+          <p>{{ item.score_label }}</p>
+          <div class="ranking-metrics">
+            <span>Sector: {{ item.sector }}</span>
+            <span>P/E: {{ item.pe_ratio }}</span>
+            <span>Beta: {{ item.beta }}</span>
+            <span>Change: {{ item.change_pct }}{% if item.change_pct != 'N/A' %}%{% endif %}</span>
+          </div>
+          <ul>
+            {% for reason in item.reasons %}
+            <li>{{ reason }}</li>
+            {% endfor %}
+          </ul>
+        </article>
+        {% else %}
+        <div class="empty-panel actionable-empty">
+          <strong>No ranking yet</strong>
+          <span>Add watchlist tickers and the app will rank research candidates here.</span>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="dashboard-panel watchlist-board-panel">
+      <div class="panel-head">
+        <div>
+          <h2>Tracked names</h2>
+          <span class="panel-subtitle">Live fundamentals and market context for every ticker on your board.</span>
+        </div>
+      </div>
+      <div class="watchlist-grid">
+      {% for item in watchlist %}
+      <article class="watchlist-card" data-ticker="{{ item.ticker }}">
+        <div class="watchlist-card-head">
+          <div>
+            <a class="ticker-chip ticker-link" href="{{ url_for('main.stock_detail_page', ticker=item.ticker) }}">{{ item.ticker }}</a>
+            {% if item.is_stale %}
+            <span class="status-pill">Last known good</span>
+            {% endif %}
+          </div>
+          <button class="btn btn-sm btn-danger watchlist-delete" data-ticker="{{ item.ticker }}">Remove</button>
+        </div>
+        <h2>{{ item.company }}</h2>
+        <div class="watchlist-metrics">
+          <div>
+            <span>Price</span>
+            <strong>{% if item.price and item.price != 'N/A' %}${{ item.price }}{% else %}N/A{% endif %}</strong>
+          </div>
+          <div>
+            <span>Change</span>
+            <strong class="{% if item.change_pct is number and item.change_pct > 0 %}metric-up{% elif item.change_pct is number and item.change_pct < 0 %}metric-down{% endif %}">{{ item.change_pct }}{% if item.change_pct != 'N/A' %}%{% endif %}</strong>
+          </div>
+          <div>
+            <span>P/E</span>
+            <strong>{{ item.pe_ratio }}</strong>
+          </div>
+          <div>
+            <span>Beta</span>
+            <strong>{{ item.beta }}</strong>
+          </div>
+          <div>
+            <span>Sector</span>
+            <strong>{{ item.sector }}</strong>
+          </div>
+          <div>
+            <span>Source</span>
+            <strong>{{ item.data_source }}</strong>
+          </div>
+          <div>
+            <span>Status</span>
+            <strong>
+              {% if item.cache_status == "fresh" %}Fresh cache
+              {% elif item.cache_status == "stale" %}Last known good
+              {% elif item.cache_status == "live" %}Live refresh
+              {% else %}Fallback only{% endif %}
+            </strong>
+          </div>
+        </div>
+      </article>
+      {% else %}
+      <div class="empty-panel">No watchlist tickers yet. Add one above.</div>
+      {% endfor %}
+      </div>
+    </section>
+  </div>
+</section>
+
+<script>
+document.getElementById("watchlist-form").addEventListener("submit", async function(e){
+  e.preventDefault();
+  const button = this.querySelector("button[type='submit']");
+  const ticker = document.getElementById("watchlist-ticker").value.trim().toUpperCase();
+  if (!ticker) return showToast("Ticker required", "error");
+
+  setButtonLoading(button, true, "Adding...");
+  clearInlineStatus("#watchlist-status");
+  try {
+    await apiFetchJson("/api/watchlist", {
+      method: "POST",
+      body: JSON.stringify({ ticker })
+    });
+    queueToastAndReload(`${ticker} added to watchlist`);
+  } catch (error) {
+    showInlineStatus("#watchlist-status", error.message || "Failed to add ticker", "error");
+    showToast(error.message || "Failed to add ticker", "error");
+  } finally {
+    setButtonLoading(button, false);
+  }
+});
+
+document.querySelectorAll(".watchlist-delete").forEach(btn => {
+  btn.addEventListener("click", async function(){
+    const ticker = this.dataset.ticker;
+    if (!confirm("Remove " + ticker + " from watchlist?")) return;
+
+    clearInlineStatus("#watchlist-status");
+    try {
+      await apiFetchJson("/api/watchlist/delete", {
+        method: "POST",
+        body: JSON.stringify({ ticker })
+      });
+      queueToastAndReload(`${ticker} removed from watchlist`);
+    } catch (error) {
+      showInlineStatus("#watchlist-status", error.message || "Failed to remove ticker", "error");
+      showToast(error.message || "Failed to remove ticker", "error");
+    }
+  });
+});
+
+function renderRanking(items) {
+  const target = document.getElementById("ranking-list");
+  if (!items.length) {
+    target.innerHTML = `
+      <div class="empty-panel actionable-empty">
+        <strong>No ranking yet</strong>
+        <span>Add watchlist tickers and the app will rank research candidates here.</span>
+      </div>
+    `;
+    return;
+  }
+
+  target.innerHTML = items.map(item => `
+    <article class="ranking-card">
+      <div class="ranking-card-head">
+        <div>
+          <a class="ticker-chip ticker-link" href="/stock/${item.ticker}">${item.ticker}</a>
+          ${item.already_held ? '<span class="status-pill">Already held</span>' : ''}
+        </div>
+        <strong>${item.score}/5</strong>
+      </div>
+      <h3>${item.company || item.ticker}</h3>
+      <p>${item.score_label}</p>
+      <div class="ranking-metrics">
+        <span>Sector: ${item.sector || "N/A"}</span>
+        <span>P/E: ${item.pe_ratio || "N/A"}</span>
+        <span>Beta: ${item.beta || "N/A"}</span>
+        <span>Change: ${item.change_pct || "N/A"}${item.change_pct !== "N/A" ? "%" : ""}</span>
+      </div>
+      <ul>
+        ${(item.reasons || []).map(reason => `<li>${reason}</li>`).join("")}
+      </ul>
+    </article>
+  `).join("");
+}
+
+document.getElementById("refresh-ranking").addEventListener("click", async function(){
+  setButtonLoading(this, true, "Ranking...");
+  clearInlineStatus("#watchlist-status");
+  const rankingPanel = document.querySelector(".watchlist-ranking-panel");
+  const rankingList = document.getElementById("ranking-list");
+  setPanelLoading(rankingPanel, true, "Refreshing research priorities...");
+  rankingList.innerHTML = renderSkeletonCards(3, 3);
+  try {
+    const json = await apiFetchJson("/api/watchlist/ranking");
+    renderRanking(json.ranking || []);
+    showToast("Watchlist ranking refreshed", "success");
+  } catch (error) {
+    showInlineStatus("#watchlist-status", error.message || "Failed to refresh ranking", "error");
+    showToast(error.message || "Failed to refresh ranking", "error");
+  } finally {
+    setPanelLoading(rankingPanel, false);
+    setButtonLoading(this, false);
+  }
+});
+
+document.querySelectorAll(".watchlist-example-card").forEach(button => {
+  button.addEventListener("click", function(){
+    const input = document.querySelector(this.dataset.target);
+    if (!input) return;
+    input.value = this.dataset.value || "";
+    input.focus();
+  });
+});
+</script>
+{% endblock %}

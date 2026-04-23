@@ -1,0 +1,837 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="content-band">
+  <div class="container">
+    {% set holding_stats = namespace(gainers=0, losers=0, flat=0, unknown=0) %}
+    {% for item in holdings %}
+      {% if item.unrealized_pnl is number %}
+        {% if item.unrealized_pnl > 0 %}
+          {% set holding_stats.gainers = holding_stats.gainers + 1 %}
+        {% elif item.unrealized_pnl < 0 %}
+          {% set holding_stats.losers = holding_stats.losers + 1 %}
+        {% else %}
+          {% set holding_stats.flat = holding_stats.flat + 1 %}
+        {% endif %}
+      {% else %}
+        {% set holding_stats.unknown = holding_stats.unknown + 1 %}
+      {% endif %}
+    {% endfor %}
+    {% set rebalance_stats = namespace(trim_count=0, add_count=0, hold_count=0) %}
+    {% for item in rebalancing_plan.suggestions %}
+      {% if item.action == "Trim on strength" %}
+        {% set rebalance_stats.trim_count = rebalance_stats.trim_count + 1 %}
+      {% elif item.action == "Only add if conviction is high" %}
+        {% set rebalance_stats.add_count = rebalance_stats.add_count + 1 %}
+      {% else %}
+        {% set rebalance_stats.hold_count = rebalance_stats.hold_count + 1 %}
+      {% endif %}
+    {% endfor %}
+    <section class="portfolio-hero">
+      <div class="page-header-row portfolio-hero-head">
+        <div>
+          <p class="eyebrow">Protected workspace</p>
+          <h1>Portfolio</h1>
+          <p class="brief-text">Track positions, review performance, and turn your current book into a clearer plan.</p>
+        </div>
+        <div class="header-actions">
+          <button class="btn btn-primary" id="review-btn" type="button">AI Portfolio Review</button>
+          <a class="btn btn-outline-primary" href="{{ url_for('portfolio.portfolio_report') }}">Download PDF</a>
+        </div>
+      </div>
+
+      <div class="portfolio-hero-strip">
+        <div>
+          <span>Portfolio value</span>
+          <strong>${{ total_value }}</strong>
+        </div>
+        <div>
+          <span>Cost basis</span>
+          <strong>{% if analytics.total_cost_basis is not none %}${{ analytics.total_cost_basis }}{% else %}N/A{% endif %}</strong>
+        </div>
+        <div>
+          <span>Unrealized P/L</span>
+          <strong class="{% if analytics.total_unrealized_pnl and analytics.total_unrealized_pnl > 0 %}metric-up{% elif analytics.total_unrealized_pnl and analytics.total_unrealized_pnl < 0 %}metric-down{% endif %}">
+            {% if analytics.total_unrealized_pnl is not none %}${{ analytics.total_unrealized_pnl }}{% else %}N/A{% endif %}
+          </strong>
+        </div>
+        <div>
+          <span>Risk profile</span>
+          <strong>{{ analytics.risk_label }}</strong>
+        </div>
+      </div>
+    </section>
+
+    <div class="summary-bar portfolio-summary-bar">
+      <div>
+        <span>Total value</span>
+        <strong>${{ total_value }}</strong>
+      </div>
+      <div>
+        <span>Holdings</span>
+        <strong>{{ holdings|length }}</strong>
+      </div>
+      <div>
+        <span>Risk</span>
+        <strong>{{ analytics.risk_score }}</strong>
+      </div>
+      <div>
+        <span>Average beta</span>
+        <strong>{{ analytics.average_beta }}</strong>
+      </div>
+      <div>
+        <span>Cost basis</span>
+        <strong>{% if analytics.total_cost_basis is not none %}${{ analytics.total_cost_basis }}{% else %}N/A{% endif %}</strong>
+      </div>
+      <div>
+        <span>Unrealized P/L</span>
+        <strong class="{% if analytics.total_unrealized_pnl and analytics.total_unrealized_pnl > 0 %}metric-up{% elif analytics.total_unrealized_pnl and analytics.total_unrealized_pnl < 0 %}metric-down{% endif %}">
+          {% if analytics.total_unrealized_pnl is not none %}${{ analytics.total_unrealized_pnl }}{% else %}N/A{% endif %}
+        </strong>
+      </div>
+      <div>
+        <span>Total return</span>
+        <strong class="{% if analytics.total_return_pct and analytics.total_return_pct > 0 %}metric-up{% elif analytics.total_return_pct and analytics.total_return_pct < 0 %}metric-down{% endif %}">
+          {% if analytics.total_return_pct is not none %}{{ analytics.total_return_pct }}%{% else %}N/A{% endif %}
+        </strong>
+      </div>
+      <div>
+        <span>Best performer</span>
+        <strong>{{ analytics.best_performer.ticker if analytics.best_performer else 'N/A' }}</strong>
+      </div>
+    </div>
+
+    <section class="portfolio-action-grid">
+      <form id="holding-form" class="holding-form portfolio-form-panel">
+        <div class="portfolio-form-copy">
+          <p class="eyebrow">Record activity</p>
+          <h2>Add a trade</h2>
+          <p>Save a buy or sell, refresh your cost basis, and keep analytics current.</p>
+        </div>
+        <div>
+          <label class="form-label" for="side">Side</label>
+          <select class="form-control" id="side">
+            <option value="BUY">Buy</option>
+            <option value="SELL">Sell</option>
+          </select>
+        </div>
+        <div>
+          <label class="form-label" for="ticker">Ticker</label>
+          <input type="text" class="form-control" id="ticker" placeholder="Ticker" data-stock-suggest="single" autocomplete="off" required>
+        </div>
+        <div>
+          <label class="form-label" for="quantity">Quantity</label>
+          <input type="number" class="form-control" id="quantity" placeholder="Quantity" step="0.0001" required>
+        </div>
+        <div>
+          <label class="form-label" for="price">Price</label>
+          <input type="number" class="form-control" id="price" placeholder="Price paid" step="0.0001">
+        </div>
+        <div class="form-action">
+          <button class="btn btn-success" type="submit">Record transaction</button>
+        </div>
+        <div class="form-example-grid trade-example-grid">
+          <button type="button" class="form-example-card trade-template-card" data-side="BUY" data-ticker="AAPL" data-quantity="10" data-price="185">
+            <span class="form-example-label">Starter buy</span>
+            <strong>Buy 10 AAPL @ 185</strong>
+            <p>Use this as a quick template for opening a first position.</p>
+          </button>
+          <button type="button" class="form-example-card trade-template-card" data-side="BUY" data-ticker="MSFT" data-quantity="5" data-price="420">
+            <span class="form-example-label">Add to winner</span>
+            <strong>Buy 5 MSFT @ 420</strong>
+            <p>Useful when you want to log a smaller add-on trade.</p>
+          </button>
+          <button type="button" class="form-example-card trade-template-card" data-side="SELL" data-ticker="NVDA" data-quantity="2" data-price="950">
+            <span class="form-example-label">Trim exposure</span>
+            <strong>Sell 2 NVDA @ 950</strong>
+            <p>Record a partial exit when a position has grown too large.</p>
+          </button>
+        </div>
+      </form>
+
+      <section class="dashboard-panel portfolio-side-panel">
+        <div class="panel-head">
+          <div>
+            <h2>AI workflow</h2>
+            <span class="panel-subtitle">Use the assistant when you want a second set of eyes on the book.</span>
+          </div>
+        </div>
+        <div class="mini-list">
+          <div class="mini-row">
+            <span class="ticker-chip">Review</span>
+            <div>
+              <strong>Portfolio health</strong>
+              <span>Get a quick AI read on diversification, concentration, and risk.</span>
+            </div>
+          </div>
+          <div class="mini-row">
+            <span class="ticker-chip">Rebalance</span>
+            <div>
+              <strong>Target weights</strong>
+              <span>See where current exposure drifts from a cleaner allocation.</span>
+            </div>
+          </div>
+          <div class="mini-row">
+            <span class="ticker-chip">Report</span>
+            <div>
+              <strong>Export snapshot</strong>
+              <span>Download a PDF summary for sharing or archiving.</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <div class="analytics-grid">
+      <section class="dashboard-panel">
+        <div class="panel-head">
+          <div>
+            <h2>Holding value chart</h2>
+            <span class="panel-subtitle">See where capital is concentrated right now.</span>
+          </div>
+        </div>
+        {% if analytics.holdings %}
+        <div class="chart-meta-grid">
+          <div>
+            <span>Largest position</span>
+            <strong>{{ analytics.largest_holding.ticker if analytics.largest_holding else 'N/A' }}</strong>
+          </div>
+          <div>
+            <span>Largest weight</span>
+            <strong>{{ analytics.largest_holding.allocation_pct if analytics.largest_holding else 'N/A' }}{% if analytics.largest_holding %}%{% endif %}</strong>
+          </div>
+        </div>
+        <div class="chart-box"><canvas id="holdingChart"></canvas></div>
+        {% else %}
+        <div class="empty-panel">Add holdings to see charts.</div>
+        {% endif %}
+      </section>
+
+      <section class="dashboard-panel">
+        <div class="panel-head">
+          <div>
+            <h2>Sector chart</h2>
+            <span class="panel-subtitle">A quick read on sector concentration across the book.</span>
+          </div>
+        </div>
+        {% if analytics.sector_exposure %}
+        <div class="chart-meta-grid">
+          <div>
+            <span>Top sector</span>
+            <strong>{{ analytics.sector_exposure[0].sector if analytics.sector_exposure else 'N/A' }}</strong>
+          </div>
+          <div>
+            <span>Top allocation</span>
+            <strong>{{ analytics.sector_exposure[0].allocation_pct if analytics.sector_exposure else 'N/A' }}{% if analytics.sector_exposure %}%{% endif %}</strong>
+          </div>
+        </div>
+        <div class="chart-box"><canvas id="sectorChart"></canvas></div>
+        {% else %}
+        <div class="empty-panel">Sector exposure appears after you add holdings.</div>
+        {% endif %}
+      </section>
+
+      <section class="dashboard-panel">
+        <div class="panel-head">
+          <div>
+            <h2>Allocation</h2>
+            <span class="panel-subtitle">Position size by holding and overall portfolio weight.</span>
+          </div>
+          <span class="status-pill">{{ analytics.risk_label }}</span>
+        </div>
+        {% if analytics.holdings %}
+        <div class="allocation-list">
+          {% for item in analytics.holdings %}
+          <div class="allocation-row">
+            <div>
+              <strong><a class="ticker-link" href="{{ url_for('main.stock_detail_page', ticker=item.ticker) }}">{{ item.ticker }}</a></strong>
+              <span>${{ item.value }} · {{ item.allocation_pct }}%</span>
+            </div>
+            <div class="allocation-track"><span style="width: {{ item.allocation_pct }}%"></span></div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-panel">Add holdings to see allocation.</div>
+        {% endif %}
+      </section>
+
+      <section class="dashboard-panel">
+        <div class="panel-head">
+          <div>
+            <h2>Sector exposure</h2>
+            <span class="panel-subtitle">Compare the largest sector buckets in your current mix.</span>
+          </div>
+        </div>
+        {% if analytics.sector_exposure %}
+        <div class="allocation-list">
+          {% for sector in analytics.sector_exposure %}
+          <div class="allocation-row">
+            <div>
+              <strong>{{ sector.sector }}</strong>
+              <span>${{ sector.value }} · {{ sector.allocation_pct }}%</span>
+            </div>
+            <div class="allocation-track"><span style="width: {{ sector.allocation_pct }}%"></span></div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-panel">Sector exposure appears after you add holdings.</div>
+        {% endif %}
+      </section>
+    </div>
+
+    <div id="portfolio-review" class="analysis-result analysis-result-shell d-none">
+      <div class="analysis-result-head">
+        <div>
+          <p class="eyebrow">AI review</p>
+          <h3>AI portfolio review</h3>
+        </div>
+        <span class="status-pill">Portfolio read</span>
+      </div>
+      <div id="portfolio-review-status" class="inline-status d-none"></div>
+      <div class="ai-review-layout">
+        <div class="ai-review-summary" id="portfolio-review-summary">
+          <span>Summary</span>
+          <strong>Waiting for your portfolio review.</strong>
+          <p>Run the AI review to get a concise read on concentration, diversification, and next steps.</p>
+        </div>
+        <div class="ai-review-sections" id="portfolio-review-text"></div>
+      </div>
+    </div>
+
+    <section class="dashboard-panel transaction-panel">
+      <div class="panel-head">
+        <div>
+          <h2>Rebalancing suggestions</h2>
+          <span class="panel-subtitle">Simple target weights and concentration checks based on your current holdings.</span>
+        </div>
+        <button class="btn btn-outline-primary" id="rebalance-btn" type="button">AI rebalance review</button>
+      </div>
+
+      {% if rebalancing_plan.suggestions %}
+      <div class="rebalancing-summary">
+        <strong>{{ rebalancing_plan.summary }}</strong>
+        <span>Suggested max single-position size: {{ rebalancing_plan.target_max_allocation }}%</span>
+      </div>
+
+      <div class="rebalance-decision-grid">
+        <article class="decision-card decision-card-focus">
+          <span class="decision-label">Priority move</span>
+          <strong>{{ rebalancing_plan.suggestions[0].ticker }}</strong>
+          <p>{{ rebalancing_plan.suggestions[0].action }} based on a {{ rebalancing_plan.suggestions[0].allocation_gap_pct }}% drift from target.</p>
+        </article>
+        <article class="decision-card">
+          <span class="decision-label">Trim candidates</span>
+          <strong>{{ rebalance_stats.trim_count }}</strong>
+          <p>Positions that now sit above your comfort range and deserve a review.</p>
+        </article>
+        <article class="decision-card">
+          <span class="decision-label">Add carefully</span>
+          <strong>{{ rebalance_stats.add_count }}</strong>
+          <p>Smaller positions that only merit adds when conviction and fundamentals still support them.</p>
+        </article>
+      </div>
+
+      <div class="table-surface">
+        <table class="table app-table">
+          <thead>
+            <tr><th>Ticker</th><th>Action</th><th>Current</th><th>Target</th><th>Gap</th><th>Value Gap</th></tr>
+          </thead>
+          <tbody>
+            {% for item in rebalancing_plan.suggestions %}
+            <tr>
+              <td>
+                <div class="table-primary-cell">
+                  <a class="ticker-chip ticker-link" href="{{ url_for('main.stock_detail_page', ticker=item.ticker) }}">{{ item.ticker }}</a>
+                  <span>{{ item.sector or "Sector N/A" }}</span>
+                </div>
+              </td>
+              <td>
+                <span class="table-badge {% if item.action == 'Trim on strength' %}table-badge-warn{% elif item.action == 'Only add if conviction is high' %}table-badge-calm{% else %}table-badge-neutral{% endif %}">{{ item.action }}</span>
+              </td>
+              <td>
+                <div class="table-value-stack">
+                  <strong>{{ item.allocation_pct }}%</strong>
+                  <span>Current weight</span>
+                </div>
+              </td>
+              <td>
+                <div class="table-value-stack">
+                  <strong>{{ item.target_allocation_pct }}%</strong>
+                  <span>Ideal range</span>
+                </div>
+              </td>
+              <td class="{% if item.allocation_gap_pct > 0 %}metric-down{% elif item.allocation_gap_pct < 0 %}metric-up{% else %}metric-flat{% endif %}">
+                <div class="table-value-stack">
+                  <strong>{{ item.allocation_gap_pct }}%</strong>
+                  <span>{% if item.allocation_gap_pct > 0 %}Over target{% elif item.allocation_gap_pct < 0 %}Under target{% else %}On target{% endif %}</span>
+                </div>
+              </td>
+              <td>
+                <div class="table-value-stack {% if item.value_gap > 0 %}metric-down{% elif item.value_gap < 0 %}metric-up{% else %}metric-flat{% endif %}">
+                  <strong>{% if item.value_gap > 0 %}-${{ item.value_gap }}{% elif item.value_gap < 0 %}+${{ item.value_gap|abs }}{% else %}$0{% endif %}</strong>
+                  <span>{% if item.value_gap > 0 %}Reduce exposure{% elif item.value_gap < 0 %}Room to add{% else %}Balanced{% endif %}</span>
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="mini-list rebalancing-sector-list">
+        {% for item in rebalancing_plan.sector_notes %}
+        <div class="mini-row">
+          <span class="ticker-chip">{{ item.sector }}</span>
+          <div>
+            <strong>{{ item.allocation_pct }}%</strong>
+            <span>{{ item.note }}</span>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="empty-panel actionable-empty">
+        <strong>No rebalancing plan yet</strong>
+        <span>Add holdings to generate target allocations and concentration checks.</span>
+      </div>
+      {% endif %}
+
+      <div id="rebalance-panel" class="analysis-result analysis-result-shell d-none">
+        <div class="analysis-result-head">
+          <div>
+            <p class="eyebrow">AI review</p>
+            <h3>AI rebalance review</h3>
+          </div>
+          <span class="status-pill">Targeting</span>
+        </div>
+        <div id="rebalance-status" class="inline-status d-none"></div>
+        <div class="ai-review-layout">
+          <div class="ai-review-summary" id="rebalance-summary">
+            <span>Summary</span>
+            <strong>Waiting for your rebalance review.</strong>
+            <p>Run the AI rebalance review to turn the raw allocation gaps into a more useful narrative.</p>
+          </div>
+          <div class="ai-review-sections" id="rebalance-text"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="dashboard-panel transaction-panel">
+      <div class="panel-head">
+        <div>
+          <h2>Current holdings</h2>
+          <span class="panel-subtitle">Your live position table with cost basis, current value, and unrealized return.</span>
+        </div>
+      </div>
+      <div class="holdings-insight-grid">
+        <article class="decision-card decision-card-focus">
+          <span class="decision-label">Largest holding</span>
+          <strong>{{ analytics.largest_holding.ticker if analytics.largest_holding else "N/A" }}</strong>
+          <p>{% if analytics.largest_holding %}{{ analytics.largest_holding.allocation_pct }}% of portfolio value.{% else %}Add holdings to surface concentration cues.{% endif %}</p>
+        </article>
+        <article class="decision-card">
+          <span class="decision-label">In the green</span>
+          <strong>{{ holding_stats.gainers }}</strong>
+          <p>{{ holding_stats.losers }} under water, {{ holding_stats.flat }} flat, {{ holding_stats.unknown }} awaiting clean pricing.</p>
+        </article>
+        <article class="decision-card">
+          <span class="decision-label">Best performer</span>
+          <strong>{{ analytics.best_performer.ticker if analytics.best_performer else "N/A" }}</strong>
+          <p>{% if analytics.best_performer %}Currently leading your book on unrealized return.{% else %}Performance leadership appears once pricing is available.{% endif %}</p>
+        </article>
+      </div>
+      <div class="table-surface">
+      <table class="table app-table">
+        <thead>
+          <tr><th>Position</th><th>Shares</th><th>Market</th><th>Avg cost</th><th>Exposure</th><th>Unrealized P/L</th><th>Return</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="holdings-table">
+          {% for h in holdings %}
+          <tr data-ticker="{{ h.ticker }}">
+            <td>
+              <div class="table-primary-cell">
+                <a class="ticker-chip ticker-link" href="{{ url_for('main.stock_detail_page', ticker=h.ticker) }}">{{ h.ticker }}</a>
+                <span>{{ h.sector or "Sector N/A" }}{% if h.allocation_pct is not none %} · {{ h.allocation_pct }}% weight{% endif %}</span>
+              </div>
+            </td>
+            <td>
+              <div class="table-value-stack">
+                <strong>{{ h.quantity }}</strong>
+                <span>Shares held</span>
+              </div>
+            </td>
+            <td>
+              <div class="table-value-stack">
+                <strong>{% if h.price and h.price != 'N/A' %}${{ h.price }}{% else %}N/A{% endif %}</strong>
+                <span>Latest price</span>
+              </div>
+            </td>
+            <td>
+              <div class="table-value-stack">
+                <strong>{% if h.average_cost and h.average_cost != 'N/A' %}${{ h.average_cost }}{% else %}N/A{% endif %}</strong>
+                <span>Cost basis</span>
+              </div>
+            </td>
+            <td>
+              <div class="table-value-stack">
+                <strong>${{ h.value or 'N/A' }}</strong>
+                <span>{% if h.allocation_pct is not none %}{{ h.allocation_pct }}% of book{% else %}Exposure pending{% endif %}</span>
+              </div>
+            </td>
+            <td class="{% if h.unrealized_pnl and h.unrealized_pnl > 0 %}metric-up{% elif h.unrealized_pnl and h.unrealized_pnl < 0 %}metric-down{% endif %}">
+              <div class="table-value-stack">
+                <strong>{% if h.unrealized_pnl is not none %}${{ h.unrealized_pnl }}{% else %}N/A{% endif %}</strong>
+                <span>{% if h.unrealized_pnl is number and h.unrealized_pnl > 0 %}Winner{% elif h.unrealized_pnl is number and h.unrealized_pnl < 0 %}Needs review{% else %}Flat or pending{% endif %}</span>
+              </div>
+            </td>
+            <td>
+              <div class="table-value-stack {% if h.unrealized_return_pct and h.unrealized_return_pct > 0 %}metric-up{% elif h.unrealized_return_pct and h.unrealized_return_pct < 0 %}metric-down{% else %}metric-flat{% endif %}">
+                <strong>{% if h.unrealized_return_pct is not none %}{{ h.unrealized_return_pct }}%{% else %}N/A{% endif %}</strong>
+                <span>{% if h.unrealized_return_pct is number and h.unrealized_return_pct > 0 %}Above cost{% elif h.unrealized_return_pct is number and h.unrealized_return_pct < 0 %}Below cost{% else %}No return signal{% endif %}</span>
+              </div>
+            </td>
+            <td>
+              <button class="btn btn-sm btn-danger delete-btn" data-ticker="{{ h.ticker }}">Delete</button>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="8" class="empty-state">No holdings yet. Record your first buy above.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </section>
+
+    <section class="dashboard-panel transaction-panel">
+      <div class="panel-head">
+        <div>
+          <h2>Recent transactions</h2>
+          <span class="panel-subtitle">The latest portfolio activity that shaped your current snapshot.</span>
+        </div>
+        <a href="{{ url_for('portfolio.transactions_page') }}">View all</a>
+      </div>
+      {% if analytics.recent_transactions %}
+      <div class="table-surface">
+        <table class="table app-table">
+          <thead>
+            <tr><th>Date</th><th>Side</th><th>Ticker</th><th>Quantity</th><th>Price</th><th>Total</th><th>Realized P/L</th></tr>
+          </thead>
+          <tbody>
+            {% for tx in analytics.recent_transactions %}
+            <tr>
+              <td>{{ tx.created_at.strftime("%Y-%m-%d") }}</td>
+              <td><span class="status-pill">{{ tx.side }}</span></td>
+              <td><a class="ticker-chip ticker-link" href="{{ url_for('main.stock_detail_page', ticker=tx.ticker) }}">{{ tx.ticker }}</a></td>
+              <td>{{ tx.quantity }}</td>
+              <td>${{ tx.price }}</td>
+              <td>${{ tx.total }}</td>
+              <td>{% if tx.realized_pnl is not none %}${{ tx.realized_pnl }}{% else %}N/A{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-panel">No transactions yet.</div>
+      {% endif %}
+    </section>
+  </div>
+</section>
+
+<script>
+const holdingsData = {{ analytics.holdings|tojson }};
+const sectorData = {{ analytics.sector_exposure|tojson }};
+const chartColors = ["#0f766e", "#16834a", "#d94841", "#b7791f", "#315f72", "#7a5c9a", "#4f6f52", "#8b4e55"];
+let portfolioChartsRendered = false;
+
+function currencyTick(value) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return "N/A";
+  return `$${Number(value).toLocaleString()}`;
+}
+
+function formatAiReview(container, summaryNode, text) {
+  if (!container || !summaryNode) return;
+  const cleanText = (text || "").trim();
+  if (!cleanText) {
+    container.innerHTML = "";
+    summaryNode.querySelector("strong").textContent = "No review available.";
+    summaryNode.querySelector("p").textContent = "Try again after refreshing your portfolio data.";
+    return;
+  }
+
+  const structuredSections = [];
+  const headingPattern = /^(Summary|Strengths|Risks|Next actions)\s*$/im;
+  if (headingPattern.test(cleanText)) {
+    const parts = cleanText.split(/\n(?=Summary|Strengths|Risks|Next actions\s*$)/im).map(section => section.trim()).filter(Boolean);
+    parts.forEach((section) => {
+      const lines = section.split("\n").map(line => line.trim()).filter(Boolean);
+      const title = lines.shift();
+      if (title) {
+        structuredSections.push({ title, content: lines });
+      }
+    });
+  }
+
+  if (structuredSections.length) {
+    const summarySection = structuredSections.find(section => section.title === "Summary");
+    const summaryLines = (summarySection?.content || []).filter(line => !/^[-*]/.test(line));
+    const summaryText = summaryLines.join(" ") || cleanText;
+    const summaryTitle = summaryText.split(/[.!?]/)[0].trim() || "AI review ready";
+    summaryNode.querySelector("strong").textContent = summaryTitle;
+    summaryNode.querySelector("p").textContent = summaryText;
+
+    const cards = structuredSections.filter(section => section.title !== "Summary");
+    container.innerHTML = cards.map((section, index) => {
+      const bullets = section.content.filter(line => /^[-*]/.test(line));
+      const bodyLines = section.content.filter(line => !/^[-*]/.test(line));
+      const description = bodyLines.join(" ");
+      const bulletHtml = bullets.length
+        ? `<ul>${bullets.map(line => `<li>${line.replace(/^[-*]\s*/, "")}</li>`).join("")}</ul>`
+        : "";
+
+      return `
+        <article class="ai-review-card">
+          <span class="ai-review-kicker">Insight ${index + 1}</span>
+          <h4>${section.title}</h4>
+          ${description ? `<p>${description}</p>` : ""}
+          ${bulletHtml}
+        </article>
+      `;
+    }).join("");
+    return;
+  }
+
+  const paragraphs = cleanText.split(/\n\s*\n/).map(section => section.trim()).filter(Boolean);
+  const firstParagraph = paragraphs[0] || cleanText;
+  const summaryTitle = firstParagraph.split(/[.!?]/)[0].trim() || "AI review ready";
+  summaryNode.querySelector("strong").textContent = summaryTitle;
+  summaryNode.querySelector("p").textContent = firstParagraph;
+
+  const remaining = paragraphs.length > 1 ? paragraphs.slice(1) : paragraphs;
+  container.innerHTML = remaining.map((section, index) => {
+    const lines = section.split("\n").map(line => line.trim()).filter(Boolean);
+    const bullets = lines.filter(line => /^[-*]/.test(line));
+    const bodyLines = lines.filter(line => !/^[-*]/.test(line));
+    const title = bodyLines[0] || `Section ${index + 1}`;
+    const description = bodyLines.slice(1).join(" ") || (bullets.length ? "Key points from the AI review." : "");
+    const bulletHtml = bullets.length
+      ? `<ul>${bullets.map(line => `<li>${line.replace(/^[-*]\s*/, "")}</li>`).join("")}</ul>`
+      : "";
+
+    return `
+      <article class="ai-review-card">
+        <span class="ai-review-kicker">Insight ${index + 1}</span>
+        <h4>${title}</h4>
+        ${description ? `<p>${description}</p>` : ""}
+        ${bulletHtml}
+      </article>
+    `;
+  }).join("");
+}
+
+async function renderPortfolioCharts() {
+  if (portfolioChartsRendered) return;
+  const chartBoxes = document.querySelectorAll(".chart-box");
+  if (!chartBoxes.length) return;
+  chartBoxes.forEach(box => box.classList.add("is-loading"));
+
+  await loadChartJs();
+
+  if (document.getElementById("holdingChart")) {
+    new Chart(document.getElementById("holdingChart"), {
+      type: "bar",
+      data: {
+        labels: holdingsData.map(item => item.ticker),
+        datasets: [{
+          label: "Market value",
+          data: holdingsData.map(item => item.value),
+          backgroundColor: chartColors,
+          borderRadius: 6,
+          maxBarThickness: 48
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: (context) => `Value: ${currencyTick(context.raw)}`
+            }
+          }
+        },
+        scales: {
+          x: {
+            grid: { display: false },
+            ticks: { color: "#60706c", font: { weight: 700 } }
+          },
+          y: {
+            beginAtZero: true,
+            ticks: {
+              color: "#60706c",
+              callback: (value) => currencyTick(value)
+            },
+            grid: { color: "rgba(96, 112, 108, 0.12)" }
+          }
+        }
+      }
+    });
+  }
+
+  if (document.getElementById("sectorChart")) {
+    new Chart(document.getElementById("sectorChart"), {
+      type: "doughnut",
+      data: {
+        labels: sectorData.map(item => item.sector),
+        datasets: [{
+          data: sectorData.map(item => item.value),
+          backgroundColor: chartColors,
+          borderWidth: 0
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: "62%",
+        plugins: {
+          legend: {
+            position: "bottom",
+            labels: {
+              usePointStyle: true,
+              boxWidth: 10,
+              color: "#60706c",
+              padding: 16
+            }
+          },
+          tooltip: {
+            callbacks: {
+              label: (context) => `${context.label}: ${currencyTick(context.raw)}`
+            }
+          }
+        }
+      }
+    });
+  }
+
+  portfolioChartsRendered = true;
+  chartBoxes.forEach(box => box.classList.remove("is-loading"));
+}
+
+renderWhenVisible(document.querySelector(".analytics-grid"), function(){
+  renderPortfolioCharts().catch(function(error){
+    document.querySelectorAll(".chart-box").forEach(box => box.classList.remove("is-loading"));
+    showToast(error.message || "Failed to load portfolio charts", "error");
+  });
+});
+
+document.getElementById("holding-form").addEventListener("submit", async function(e){
+  e.preventDefault();
+  const button = this.querySelector("button[type='submit']");
+  const side = document.getElementById("side").value;
+  const t = document.getElementById("ticker").value.trim().toUpperCase();
+  const q = document.getElementById("quantity").value;
+  const price = document.getElementById("price").value;
+  if (!t || !q) return showToast("Ticker and quantity required", "error");
+  setButtonLoading(button, true, "Saving...");
+  try {
+    await apiFetchJson("/api/portfolio/transaction", {
+      method: "POST",
+      body: JSON.stringify({ ticker: t, quantity: q, price, side })
+    });
+    queueToastAndReload(`${side} transaction recorded`);
+  } catch (error) {
+    showToast(error.message || "Failed to save transaction", "error");
+  } finally {
+    setButtonLoading(button, false);
+  }
+});
+
+document.getElementById("review-btn").addEventListener("click", async function(){
+  const panel = document.getElementById("portfolio-review");
+  const text = document.getElementById("portfolio-review-text");
+  const summary = document.getElementById("portfolio-review-summary");
+  const status = document.getElementById("portfolio-review-status");
+  panel.classList.remove("d-none");
+  clearInlineStatus(status);
+  summary.querySelector("strong").textContent = "Reviewing your holdings...";
+  summary.querySelector("p").textContent = "The AI is scanning concentration, sector balance, and practical next steps.";
+  text.innerHTML = "";
+  setButtonLoading(this, true, "Reviewing...");
+
+  try {
+    const j = await apiFetchJson("/api/portfolio/review", {
+      method: "POST",
+      body: JSON.stringify({})
+    }, { timeoutMs: 45000 });
+    formatAiReview(text, summary, j.review);
+    showToast("Portfolio review ready", "success");
+  } catch (error) {
+    text.innerHTML = "";
+    summary.querySelector("strong").textContent = "Portfolio review unavailable";
+    summary.querySelector("p").textContent = error.message || "Failed to generate portfolio review";
+    showInlineStatus(status, error.message || "Failed to generate portfolio review", "error");
+    showToast(error.message || "Failed to generate portfolio review", "error");
+  } finally {
+    setButtonLoading(this, false);
+  }
+});
+
+document.getElementById("rebalance-btn").addEventListener("click", async function(){
+  const panel = document.getElementById("rebalance-panel");
+  const text = document.getElementById("rebalance-text");
+  const summary = document.getElementById("rebalance-summary");
+  const status = document.getElementById("rebalance-status");
+  panel.classList.remove("d-none");
+  clearInlineStatus(status);
+  summary.querySelector("strong").textContent = "Building rebalancing review...";
+  summary.querySelector("p").textContent = "The AI is translating allocation gaps into clearer rebalancing actions.";
+  text.innerHTML = "";
+  setButtonLoading(this, true, "Reviewing...");
+
+  try {
+    const json = await apiFetchJson("/api/portfolio/rebalance", {
+      method: "POST",
+      body: JSON.stringify({})
+    }, { timeoutMs: 45000 });
+    formatAiReview(text, summary, json.analysis);
+    showToast("Rebalancing review ready", "success");
+  } catch (error) {
+    text.innerHTML = "";
+    summary.querySelector("strong").textContent = "Rebalance review unavailable";
+    summary.querySelector("p").textContent = error.message || "Failed to generate rebalancing review";
+    showInlineStatus(status, error.message || "Failed to generate rebalancing review", "error");
+    showToast(error.message || "Failed to generate rebalancing review", "error");
+  } finally {
+    setButtonLoading(this, false);
+  }
+});
+
+document.querySelectorAll(".delete-btn").forEach(btn=>{
+  btn.addEventListener("click", async function(){
+    const t = this.dataset.ticker;
+    if (!confirm("Delete " + t + "?")) return;
+    try {
+      await apiFetchJson("/api/portfolio/delete", {
+        method: "POST",
+        body: JSON.stringify({ ticker: t })
+      });
+      queueToastAndReload(`${t} deleted`);
+    } catch (error) {
+      showToast(error.message || "Failed to delete holding", "error");
+    }
+  });
+});
+
+document.querySelectorAll(".trade-template-card").forEach(button => {
+  button.addEventListener("click", function(){
+    document.getElementById("side").value = this.dataset.side || "BUY";
+    document.getElementById("ticker").value = this.dataset.ticker || "";
+    document.getElementById("quantity").value = this.dataset.quantity || "";
+    document.getElementById("price").value = this.dataset.price || "";
+    document.getElementById("ticker").focus();
+  });
+});
+</script>
+{% endblock %}

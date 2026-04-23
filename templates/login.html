@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="content-band">
+  <div class="container">
+    <div class="login-layout">
+      <div class="login-copy">
+        <p class="eyebrow">Secure access</p>
+        <h1>Sign in to your analyst workspace.</h1>
+        <p>Use your account to unlock your own holdings, watchlist, reports, and history.</p>
+      </div>
+      <form id="login-form" class="login-form">
+      <div class="mb-3">
+        <label class="form-label" for="username">Username</label>
+        <input class="form-control" id="username" name="username" required>
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="password">Password</label>
+        <input class="form-control" id="password" name="password" type="password" required>
+      </div>
+      <button class="btn btn-primary auth-submit-btn" type="submit">Sign in</button>
+      <div id="login-status" class="inline-status d-none"></div>
+      <p class="auth-switch">New here? <a href="{{ url_for('ai.signup') }}">Create an account</a></p>
+      </form>
+    </div>
+  </div>
+</section>
+
+<script>
+document.getElementById("login-form").addEventListener("submit", async function(e){
+  e.preventDefault();
+  const button = this.querySelector("button[type='submit']");
+  const username = document.getElementById("username").value.trim();
+  const password = document.getElementById("password").value;
+
+  setButtonLoading(button, true, "Signing in...");
+  clearInlineStatus("#login-status");
+  try {
+    await apiFetchJson("/login", {
+      method: "POST",
+      body: JSON.stringify({username, password})
+    });
+    sessionStorage.setItem("pendingToast", JSON.stringify({message: "Logged in", type: "success"}));
+    window.location.href = "/dashboard";
+  } catch (error) {
+    showInlineStatus("#login-status", error.message || "Login failed", "error");
+    showToast(error.message || "Login failed", "error");
+  } finally {
+    setButtonLoading(button, false);
+  }
+});
+</script>
+{% endblock %}

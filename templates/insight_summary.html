@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="content-band">
+  <div class="container">
+    <div class="insight-panel">
+      <div class="page-header-row">
+        <div>
+          <p class="eyebrow">AI summary</p>
+          <h1>{{ insight.company }} <span>{{ insight.ticker }}</span></h1>
+        </div>
+        <a href="/" class="btn btn-outline-primary">Back to Markets</a>
+      </div>
+
+      <div class="insight-metrics">
+        <div><span>Price</span><strong>${{ insight.price }}</strong></div>
+        <div><span>Change</span><strong>{{ insight.change_pct }}%</strong></div>
+        <div><span>P/E Ratio</span><strong>{{ insight.pe_ratio }}</strong></div>
+        <div><span>Beta</span><strong>{{ insight.beta }}</strong></div>
+      </div>
+
+      <h2>AI Financial Summary</h2>
+      <div class="insight-content rich-ai-html">
+        {{ insight.insight | safe }}
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

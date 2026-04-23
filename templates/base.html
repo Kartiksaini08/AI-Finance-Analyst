@@ -1,0 +1,733 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Financial Analyst Assistant</title>
+    <link rel="preconnect" href="https://images.unsplash.com">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='custom.css') }}">
+    <script>
+    window.showToast = function(message, type = "info") {
+      let container = document.getElementById("toast-container");
+      if (!container) {
+        container = document.createElement("div");
+        container.id = "toast-container";
+        container.className = "toast-container";
+        document.body.appendChild(container);
+      }
+
+      const toast = document.createElement("div");
+      toast.className = `app-toast app-toast-${type}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+
+      window.setTimeout(() => toast.classList.add("show"), 10);
+      window.setTimeout(() => {
+        toast.classList.remove("show");
+        window.setTimeout(() => toast.remove(), 220);
+      }, 3600);
+    };
+
+    window.queueToastAndReload = function(message, type = "success") {
+      sessionStorage.setItem("pendingToast", JSON.stringify({ message, type }));
+      window.location.reload();
+    };
+
+    window.setButtonLoading = function(button, isLoading, loadingText = "Working...") {
+      if (!button) return;
+      if (isLoading) {
+        button.dataset.originalText = button.textContent;
+        button.textContent = loadingText;
+        button.disabled = true;
+        button.classList.add("is-loading");
+      } else {
+        button.textContent = button.dataset.originalText || button.textContent;
+        button.disabled = false;
+        button.classList.remove("is-loading");
+      }
+    };
+
+    window.apiFetchJson = async function(url, options = {}, settings = {}) {
+      const timeoutMs = settings.timeoutMs || 30000;
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+
+      try {
+        const headers = Object.assign(
+          { "Content-Type": "application/json" },
+          options.headers || {}
+        );
+        const response = await fetch(url, Object.assign({}, options, {
+          headers,
+          signal: controller.signal
+        }));
+        const text = await response.text();
+        let payload = {};
+
+        if (text) {
+          try {
+            payload = JSON.parse(text);
+          } catch {
+            throw new Error("Server returned an unreadable response.");
+          }
+        }
+
+        if (!response.ok || payload.error) {
+          const message = payload.error || `Request failed (${response.status})`;
+          const error = new Error(message);
+          error.status = response.status;
+          error.payload = payload;
+          throw error;
+        }
+
+        return payload;
+      } catch (error) {
+        if (error.name === "AbortError") {
+          throw new Error("Request timed out. Please try again.");
+        }
+        throw error;
+      } finally {
+        window.clearTimeout(timer);
+      }
+    };
+
+    window.showInlineStatus = function(target, message, type = "info") {
+      const node = typeof target === "string" ? document.querySelector(target) : target;
+      if (!node) return;
+      node.textContent = message;
+      node.className = `inline-status inline-status-${type}`;
+      node.classList.remove("d-none");
+    };
+
+    window.clearInlineStatus = function(target) {
+      const node = typeof target === "string" ? document.querySelector(target) : target;
+      if (!node) return;
+      node.textContent = "";
+      node.classList.add("d-none");
+    };
+
+    window.setPanelLoading = function(target, isLoading, message = "Loading...") {
+      const node = typeof target === "string" ? document.querySelector(target) : target;
+      if (!node) return;
+      node.classList.toggle("is-loading-panel", !!isLoading);
+      if (isLoading) {
+        node.dataset.loadingMessage = message;
+      } else {
+        delete node.dataset.loadingMessage;
+      }
+    };
+
+    window.renderSkeletonCards = function(count = 3, lines = 3) {
+      return Array.from({ length: count }).map(() => `
+        <article class="skeleton-card">
+          <div class="skeleton-row">
+            <span class="skeleton-chip"></span>
+            <span class="skeleton-score"></span>
+          </div>
+          <span class="skeleton-line skeleton-line-lg"></span>
+          <span class="skeleton-line skeleton-line-md"></span>
+          <div class="skeleton-metric-grid">
+            <span class="skeleton-metric"></span>
+            <span class="skeleton-metric"></span>
+            <span class="skeleton-metric"></span>
+            <span class="skeleton-metric"></span>
+          </div>
+          <div class="skeleton-lines">
+            ${Array.from({ length: lines }).map((_, index) => `<span class="skeleton-line ${index === lines - 1 ? "skeleton-line-sm" : ""}"></span>`).join("")}
+          </div>
+        </article>
+      `).join("");
+    };
+
+    window.renderSkeletonRows = function(columns = 4, rows = 3) {
+      return Array.from({ length: rows }).map(() => `
+        <tr>
+          ${Array.from({ length: columns }).map(() => `<td><span class="skeleton-cell"></span></td>`).join("")}
+        </tr>
+      `).join("");
+    };
+
+    window.renderSkeletonParagraph = function(lines = 4) {
+      return `
+        <div class="skeleton-lines">
+          ${Array.from({ length: lines }).map((_, index) => `<span class="skeleton-line ${index === 0 ? "skeleton-line-lg" : index === lines - 1 ? "skeleton-line-sm" : ""}"></span>`).join("")}
+        </div>
+      `;
+    };
+
+    window.formatRichAiText = function(text) {
+      const safeText = (text || "").trim();
+      if (!safeText) return "";
+
+      const escapeHtml = (value) => {
+        const div = document.createElement("div");
+        div.textContent = value || "";
+        return div.innerHTML;
+      };
+
+      const sections = safeText
+        .split(/\n\s*\n/)
+        .map(section => section.trim())
+        .filter(Boolean);
+
+      return sections.map((section, index) => {
+        const lines = section.split("\n").map(line => line.trim()).filter(Boolean);
+        const bullets = lines.filter(line => /^[-*]/.test(line));
+        const body = lines.filter(line => !/^[-*]/.test(line));
+        const rawHeading = body[0] && body[0].length < 90 && !/[.!?]$/.test(body[0]) ? body[0] : "";
+        const title = rawHeading ? escapeHtml(rawHeading) : `Insight ${index + 1}`;
+        const paragraphLines = rawHeading ? body.slice(1) : body;
+        const paragraphHtml = paragraphLines.length
+          ? `<p>${escapeHtml(paragraphLines.join(" "))}</p>`
+          : "";
+        const bulletHtml = bullets.length
+          ? `<ul>${bullets.map(line => `<li>${escapeHtml(line.replace(/^[-*]\s*/, ""))}</li>`).join("")}</ul>`
+          : "";
+
+        return `
+          <article class="rich-ai-card">
+            <h4>${title}</h4>
+            ${paragraphHtml}
+            ${bulletHtml}
+          </article>
+        `;
+      }).join("");
+    };
+
+    window.loadChartJs = function() {
+      if (window.Chart) return Promise.resolve(window.Chart);
+      if (window.chartJsPromise) return window.chartJsPromise;
+
+      window.chartJsPromise = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js";
+        script.async = true;
+        script.onload = () => resolve(window.Chart);
+        script.onerror = () => reject(new Error("Chart library failed to load."));
+        document.head.appendChild(script);
+      });
+
+      return window.chartJsPromise;
+    };
+
+    window.renderWhenVisible = function(element, callback) {
+      if (!element) return;
+      if (!("IntersectionObserver" in window)) {
+        callback();
+        return;
+      }
+
+      const observer = new IntersectionObserver((entries) => {
+        if (!entries.some(entry => entry.isIntersecting)) return;
+        observer.disconnect();
+        callback();
+      }, { rootMargin: "180px" });
+
+      observer.observe(element);
+    };
+
+    window.initStockSuggestInputs = function() {
+      const inputs = Array.from(document.querySelectorAll("input[data-stock-suggest]"));
+      if (!inputs.length) return;
+
+      const debounce = (fn, wait = 180) => {
+        let timer;
+        return (...args) => {
+          window.clearTimeout(timer);
+          timer = window.setTimeout(() => fn(...args), wait);
+        };
+      };
+
+      const extractQuery = (input) => {
+        const mode = input.dataset.stockSuggest;
+        const raw = input.value || "";
+        if (mode === "multi") {
+          const segments = raw.split(",");
+          return (segments[segments.length - 1] || "").trim().toUpperCase();
+        }
+        return raw.trim().toUpperCase();
+      };
+
+      const applySelection = (input, suggestion) => {
+        const ticker = (suggestion?.ticker || "").toUpperCase();
+        if (!ticker) return;
+
+        if (input.dataset.stockSuggest === "multi") {
+          const segments = input.value.split(",");
+          segments[segments.length - 1] = ` ${ticker}`;
+          input.value = segments
+            .join(",")
+            .replace(/^ /, "")
+            .replace(/\s*,\s*/g, ", ");
+          if (!input.value.endsWith(", ")) {
+            input.value += ", ";
+          }
+        } else {
+          input.value = ticker;
+        }
+
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.focus();
+      };
+
+      const closeDropdown = (input) => {
+        const dropdown = input._stockSuggestDropdown;
+        if (!dropdown) return;
+        dropdown.classList.remove("open");
+        dropdown.innerHTML = "";
+        input._stockSuggestItems = [];
+        input._stockSuggestIndex = -1;
+      };
+
+      const renderDropdown = (input, suggestions) => {
+        const dropdown = input._stockSuggestDropdown;
+        if (!dropdown) return;
+
+        if (!suggestions.length) {
+          dropdown.innerHTML = `
+            <div class="stock-suggest-empty">
+              <span class="stock-suggest-empty-title">No close matches</span>
+              <span class="stock-suggest-empty-copy">Try a ticker like AAPL or a company name.</span>
+            </div>
+          `;
+          dropdown.classList.add("open");
+          input._stockSuggestItems = [];
+          input._stockSuggestIndex = -1;
+          return;
+        }
+
+        dropdown.innerHTML = `
+          <div class="stock-suggest-header">
+            <span class="stock-suggest-kicker">Suggestions</span>
+            <span class="stock-suggest-hint">Ticker or company</span>
+          </div>
+          <div class="stock-suggest-list">
+            ${suggestions.map((item, index) => `
+              <button type="button" class="stock-suggest-item${index === 0 ? " active" : ""}" data-index="${index}">
+                <span class="stock-suggest-item-main">
+                  <span class="stock-suggest-ticker">${item.ticker}</span>
+                  <span class="stock-suggest-company">${item.company || item.ticker}</span>
+                </span>
+                <span class="stock-suggest-action">Select</span>
+              </button>
+            `).join("")}
+          </div>
+        `;
+        dropdown.classList.add("open");
+        input._stockSuggestItems = suggestions;
+        input._stockSuggestIndex = 0;
+
+        dropdown.querySelectorAll(".stock-suggest-item").forEach((button) => {
+          button.addEventListener("mousedown", function(event) {
+            event.preventDefault();
+            applySelection(input, suggestions[Number(this.dataset.index)]);
+            closeDropdown(input);
+          });
+        });
+      };
+
+      const highlightItem = (input, index) => {
+        const dropdown = input._stockSuggestDropdown;
+        if (!dropdown) return;
+        const buttons = Array.from(dropdown.querySelectorAll(".stock-suggest-item"));
+        buttons.forEach((button, buttonIndex) => {
+          button.classList.toggle("active", buttonIndex === index);
+        });
+        input._stockSuggestIndex = index;
+      };
+
+      const fetchSuggestions = debounce(async (input) => {
+        const query = extractQuery(input);
+        if (query.length < 1) {
+          closeDropdown(input);
+          return;
+        }
+
+        try {
+          const response = await fetch(`/api/stock-suggestions?q=${encodeURIComponent(query)}`);
+          const payload = await response.json();
+          renderDropdown(input, payload.suggestions || []);
+        } catch {
+          closeDropdown(input);
+        }
+      });
+
+      inputs.forEach((input) => {
+        if (input.dataset.stockSuggestReady === "true") return;
+        input.dataset.stockSuggestReady = "true";
+
+        const wrapper = document.createElement("div");
+        wrapper.className = "stock-suggest-wrap";
+        input.parentNode.insertBefore(wrapper, input);
+        wrapper.appendChild(input);
+
+        const dropdown = document.createElement("div");
+        dropdown.className = "stock-suggest-dropdown";
+        wrapper.appendChild(dropdown);
+
+        input._stockSuggestDropdown = dropdown;
+        input._stockSuggestItems = [];
+        input._stockSuggestIndex = -1;
+
+        input.addEventListener("input", function() {
+          fetchSuggestions(input);
+        });
+
+        input.addEventListener("focus", function() {
+          if (extractQuery(input)) {
+            fetchSuggestions(input);
+          }
+        });
+
+        input.addEventListener("keydown", function(event) {
+          const items = input._stockSuggestItems || [];
+          if (!items.length) return;
+
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            const nextIndex = (input._stockSuggestIndex + 1) % items.length;
+            highlightItem(input, nextIndex);
+          } else if (event.key === "ArrowUp") {
+            event.preventDefault();
+            const nextIndex = (input._stockSuggestIndex - 1 + items.length) % items.length;
+            highlightItem(input, nextIndex);
+          } else if (event.key === "Enter" && input._stockSuggestIndex >= 0) {
+            event.preventDefault();
+            applySelection(input, items[input._stockSuggestIndex]);
+            closeDropdown(input);
+          } else if (event.key === "Escape") {
+            closeDropdown(input);
+          }
+        });
+
+        input.addEventListener("blur", function() {
+          window.setTimeout(() => closeDropdown(input), 120);
+        });
+      });
+
+      document.addEventListener("click", function(event) {
+        inputs.forEach((input) => {
+          const wrapper = input.closest(".stock-suggest-wrap");
+          if (wrapper && !wrapper.contains(event.target)) {
+            closeDropdown(input);
+          }
+        });
+      });
+    };
+
+    document.addEventListener("DOMContentLoaded", function() {
+      window.initStockSuggestInputs();
+      const pending = sessionStorage.getItem("pendingToast");
+      if (pending) {
+        sessionStorage.removeItem("pendingToast");
+        try {
+          const toast = JSON.parse(pending);
+          window.showToast(toast.message, toast.type);
+        } catch {
+          window.showToast("Done", "success");
+        }
+      }
+
+      document.querySelectorAll(".app-table").forEach((table) => {
+        const headers = Array.from(table.querySelectorAll("thead th")).map((cell) => cell.textContent.trim());
+        table.querySelectorAll("tbody tr").forEach((row) => {
+          row.querySelectorAll("td").forEach((cell, index) => {
+            if (!cell.dataset.label) {
+              cell.dataset.label = headers[index] || "";
+            }
+          });
+        });
+      });
+
+      const mainNav = document.getElementById("main-nav");
+      if (mainNav) {
+        mainNav.querySelectorAll(".nav-link").forEach((link) => {
+          link.addEventListener("click", function() {
+            if (window.innerWidth >= 992 || !mainNav.classList.contains("show")) return;
+            const collapse = bootstrap.Collapse.getOrCreateInstance(mainNav, { toggle: false });
+            collapse.hide();
+          });
+        });
+      }
+
+      document.addEventListener("keydown", function(event) {
+        const activeTag = document.activeElement?.tagName;
+        const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(activeTag) || document.activeElement?.isContentEditable;
+        if (typing) return;
+
+        if (event.key === "/") {
+          const searchTarget = document.querySelector("#ticker, #floating-chat-input");
+          if (searchTarget) {
+            event.preventDefault();
+            searchTarget.focus();
+            if (typeof searchTarget.select === "function") searchTarget.select();
+          }
+        }
+
+        if (event.key.toLowerCase() === "c") {
+          const chatButton = document.getElementById("floating-chat-button");
+          const chatInput = document.getElementById("floating-chat-input");
+          if (chatButton && chatInput) {
+            event.preventDefault();
+            if (!document.getElementById("floating-chat-panel")?.classList.contains("open")) {
+              chatButton.click();
+            }
+            chatInput.focus();
+          }
+        }
+      });
+    });
+    </script>
+  </head>
+  <body class="app-body">
+    <nav class="navbar navbar-expand-lg app-nav">
+      <div class="container">
+        <a class="navbar-brand brand-mark" href="{{ url_for('main.index') }}">
+          <span class="brand-icon">FA</span>
+          <span class="brand-copy">
+            <strong>FinAnalyst</strong>
+            <small>AI research workspace</small>
+          </span>
+        </a>
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#main-nav" aria-controls="main-nav" aria-expanded="false" aria-label="Toggle navigation">
+          <span class="navbar-toggler-icon"></span>
+        </button>
+        <div class="collapse navbar-collapse" id="main-nav">
+          {% set endpoint = request.endpoint or "" %}
+          <ul class="navbar-nav ms-auto mb-2 mb-lg-0 nav-pills-row">
+            <li class="nav-item"><a class="nav-link {% if endpoint == 'main.index' or endpoint == 'main.stock_detail_page' %}active{% endif %}" href="{{ url_for('main.index') }}">Markets</a></li>
+            {% if is_logged_in %}
+            <li class="nav-item"><a class="nav-link {% if endpoint == 'main.dashboard_page' %}active{% endif %}" href="{{ url_for('main.dashboard_page') }}">Dashboard</a></li>
+            <li class="nav-item"><a class="nav-link {% if endpoint == 'main.compare_page' %}active{% endif %}" href="{{ url_for('main.compare_page') }}">Compare</a></li>
+            <li class="nav-item"><a class="nav-link {% if endpoint == 'portfolio.watchlist_page' %}active{% endif %}" href="{{ url_for('portfolio.watchlist_page') }}">Watchlist</a></li>
+            <li class="nav-item"><a class="nav-link {% if endpoint == 'portfolio.portfolio_page' %}active{% endif %}" href="{{ url_for('portfolio.portfolio_page') }}">Portfolio</a></li>
+            <li class="nav-item"><a class="nav-link {% if endpoint == 'portfolio.transactions_page' %}active{% endif %}" href="{{ url_for('portfolio.transactions_page') }}">Transactions</a></li>
+            <li class="nav-item"><a class="nav-link {% if endpoint == 'portfolio.alerts_page' %}active{% endif %}" href="{{ url_for('portfolio.alerts_page') }}">Alerts</a></li>
+            <li class="nav-item">
+              <a class="nav-link notifications-link {% if endpoint == 'main.notifications_page' %}active{% endif %}" href="{{ url_for('main.notifications_page') }}">
+                Notifications
+                {% if unread_notifications %}
+                <span class="notification-count">{{ unread_notifications }}</span>
+                {% endif %}
+              </a>
+            </li>
+            <li class="nav-item"><a class="nav-link {% if endpoint == 'main.history_page' %}active{% endif %}" href="{{ url_for('main.history_page') }}">History</a></li>
+            <li class="nav-item"><a class="nav-link nav-link-muted" href="{{ url_for('ai.logout') }}">Logout</a></li>
+            {% else %}
+            <li class="nav-item"><a class="nav-link {% if endpoint == 'ai.login' %}active{% endif %}" href="{{ url_for('ai.login') }}">Login</a></li>
+            <li class="nav-item"><a class="nav-link nav-link-cta {% if endpoint == 'ai.signup' %}active{% endif %}" href="{{ url_for('ai.signup') }}">Signup</a></li>
+            {% endif %}
+          </ul>
+        </div>
+      </div>
+    </nav>
+
+    <main class="app-main">
+      {% with messages = get_flashed_messages() %}
+        {% if messages %}
+          <div class="container">
+          <div class="alert alert-info app-alert" role="alert">
+            {% for m in messages %}
+              <div>{{ m }}</div>
+            {% endfor %}
+          </div>
+          </div>
+        {% endif %}
+      {% endwith %}
+
+      {% block content %}{% endblock %}
+    </main>
+    <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+    {% if is_logged_in %}
+    <button class="floating-chat-button" id="floating-chat-button" type="button" aria-label="Open AI analyst chat">
+      <span>AI</span>
+      <small>Analyst</small>
+    </button>
+
+    <section class="floating-chat-panel" id="floating-chat-panel" aria-label="AI analyst chat">
+      <div class="floating-chat-head">
+        <div>
+          <strong>AI Analyst</strong>
+          <span>Your portfolio copilot</span>
+        </div>
+        <button class="floating-chat-close" id="floating-chat-close" type="button" aria-label="Close chat">x</button>
+      </div>
+      <div class="floating-chat-hero" id="floating-chat-hero">
+        <div>
+          <span class="floating-chat-kicker">Start here</span>
+          <strong>Ask for risk, watchlist ideas, rebalancing, alerts, or profit and loss.</strong>
+        </div>
+        <p>The assistant uses your saved portfolio, watchlist, transactions, and recent analysis history to answer in context.</p>
+      </div>
+      <div class="floating-chat-messages" id="floating-chat-messages">
+        <article class="chat-message bot chat-message-rich">
+          <span class="chat-message-label">AI Analyst</span>
+          <strong>Ready when you are</strong>
+          <p>Ask me about concentration risk, what to research next, recent P/L, rebalancing ideas, or alert levels worth watching.</p>
+        </article>
+      </div>
+      <div class="floating-chat-status d-none" id="floating-chat-status"></div>
+      <div class="chat-prompt-chips" id="chat-prompt-chips">
+        <button type="button" data-prompt="What new stocks should I research from my watchlist?">Research ideas</button>
+        <button type="button" data-prompt="Rank my watchlist stocks.">Rank watchlist</button>
+        <button type="button" data-prompt="What is my biggest portfolio risk?">Biggest risk</button>
+        <button type="button" data-prompt="Explain my profit and loss.">Explain P/L</button>
+        <button type="button" data-prompt="What price alerts should I create?">Alert ideas</button>
+      </div>
+      <form class="floating-chat-form" id="floating-chat-form">
+        <input id="floating-chat-input" class="form-control" placeholder="Ask about risk, P/L, watchlist, or next steps" autocomplete="off" required>
+        <button class="btn btn-primary" type="submit">Send</button>
+      </form>
+    </section>
+    {% endif %}
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    {% if is_logged_in %}
+    <script>
+    const chatButton = document.getElementById("floating-chat-button");
+    const chatPanel = document.getElementById("floating-chat-panel");
+    const chatClose = document.getElementById("floating-chat-close");
+    const chatForm = document.getElementById("floating-chat-form");
+    const chatInput = document.getElementById("floating-chat-input");
+    const chatMessages = document.getElementById("floating-chat-messages");
+    const chatPromptChips = document.getElementById("chat-prompt-chips");
+    const chatHero = document.getElementById("floating-chat-hero");
+    const chatStatus = document.getElementById("floating-chat-status");
+
+    function setChatStatus(message, type = "info") {
+      if (!chatStatus) return;
+      if (!message) {
+        chatStatus.textContent = "";
+        chatStatus.className = "floating-chat-status d-none";
+        return;
+      }
+      chatStatus.textContent = message;
+      chatStatus.className = `floating-chat-status floating-chat-status-${type}`;
+    }
+
+    function maybeHideChatHero() {
+      if (!chatHero) return;
+      const realMessages = chatMessages.querySelectorAll(".chat-message");
+      if (realMessages.length > 1) {
+        chatHero.classList.add("d-none");
+      }
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement("div");
+      div.textContent = text || "";
+      return div.innerHTML;
+    }
+
+    function formatChatMessage(text) {
+      const safeText = escapeHtml(text || "");
+      const sections = safeText
+        .split(/\n\s*\n/)
+        .map(section => section.trim())
+        .filter(Boolean);
+
+      if (!sections.length) return `<p>${safeText}</p>`;
+
+      return sections.map((section) => {
+        const lines = section.split("\n").map(line => line.trim()).filter(Boolean);
+        const bullets = lines.filter(line => /^[-*]/.test(line));
+        const body = lines.filter(line => !/^[-*]/.test(line));
+        const heading = body[0] && body[0].length < 80 && !/[.!?]$/.test(body[0]) ? body[0] : "";
+        const paragraphLines = heading ? body.slice(1) : body;
+        const paragraphHtml = paragraphLines.length ? `<p>${paragraphLines.join(" ")}</p>` : "";
+        const bulletHtml = bullets.length
+          ? `<ul>${bullets.map(line => `<li>${line.replace(/^[-*]\s*/, "")}</li>`).join("")}</ul>`
+          : "";
+
+        return `<div class="chat-block">${heading ? `<strong>${heading}</strong>` : ""}${paragraphHtml}${bulletHtml}</div>`;
+      }).join("");
+    }
+
+    function addChatMessage(text, role, options = {}) {
+      const node = document.createElement(options.tagName || "div");
+      node.className = `chat-message ${role}${options.rich ? " chat-message-rich" : ""}`;
+      if (options.label) {
+        const label = document.createElement("span");
+        label.className = "chat-message-label";
+        label.textContent = options.label;
+        node.appendChild(label);
+      }
+      if (options.rich) {
+        node.innerHTML += formatChatMessage(text);
+      } else {
+        node.textContent = text;
+      }
+      chatMessages.appendChild(node);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+      maybeHideChatHero();
+      return node;
+    }
+
+    chatButton.addEventListener("click", function(){
+      chatPanel.classList.toggle("open");
+      if (chatPanel.classList.contains("open")) {
+        setChatStatus("");
+        chatInput.focus();
+      }
+    });
+
+    chatClose.addEventListener("click", function(){
+      chatPanel.classList.remove("open");
+      setChatStatus("");
+    });
+
+    async function submitChatMessage(message) {
+      if (!message) return;
+      const button = chatForm.querySelector("button[type='submit']");
+
+      addChatMessage(message, "user");
+      chatInput.value = "";
+      setChatStatus("Reviewing your workspace context...", "info");
+      const waiting = addChatMessage("Thinking through your portfolio, watchlist, and recent activity...", "bot");
+      setButtonLoading(button, true, "Sending...");
+
+      try {
+        const json = await apiFetchJson("/api/analyst-chat", {
+          method: "POST",
+          body: JSON.stringify({ message })
+        });
+        waiting.className = "chat-message bot chat-message-rich";
+        waiting.innerHTML = `<span class="chat-message-label">AI Analyst</span>${formatChatMessage(json.reply)}`;
+        setChatStatus("Answer ready", "success");
+      } catch (error) {
+        waiting.textContent = error.message || "Chat failed. Please try again.";
+        setChatStatus(error.message || "Chat failed. Please try again.", "error");
+        showToast(error.message || "Chat failed. Please try again.", "error");
+      } finally {
+        setButtonLoading(button, false);
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+      }
+    }
+
+    chatForm.addEventListener("submit", async function(e){
+      e.preventDefault();
+      const message = chatInput.value.trim();
+      submitChatMessage(message);
+    });
+
+    chatPromptChips.querySelectorAll("button").forEach(button => {
+      button.addEventListener("click", function(){
+        const prompt = this.dataset.prompt;
+        chatPanel.classList.add("open");
+        chatInput.focus();
+        submitChatMessage(prompt);
+      });
+    });
+
+    document.addEventListener("keydown", function(event) {
+      if (event.key === "Escape") {
+        chatPanel.classList.remove("open");
+        setChatStatus("");
+      }
+    });
+    </script>
+    {% endif %}
+  </body>
+</html>

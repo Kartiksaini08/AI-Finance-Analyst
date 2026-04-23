@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="content-band">
+  <div class="container">
+    <section class="transactions-hero">
+      <div class="page-header-row transactions-hero-head">
+        <div>
+          <p class="eyebrow">Activity ledger</p>
+          <h1>Transactions</h1>
+          <p class="brief-text">A chronological view of buys, sells, totals, and realized P/L across your portfolio activity.</p>
+        </div>
+        <a class="btn btn-outline-primary" href="{{ url_for('portfolio.portfolio_page') }}">Back to portfolio</a>
+      </div>
+      <div class="transactions-hero-strip">
+        <div>
+          <span>Recorded trades</span>
+          <strong>{{ transactions|length }}</strong>
+        </div>
+        <div>
+          <span>What you track</span>
+          <strong>Side, size, price, realized P/L</strong>
+        </div>
+        <div>
+          <span>Use case</span>
+          <strong>Review execution history</strong>
+        </div>
+      </div>
+    </section>
+
+    <div class="table-surface">
+      <table class="table app-table">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Side</th>
+            <th>Ticker</th>
+            <th>Quantity</th>
+            <th>Price</th>
+            <th>Total</th>
+            <th>Realized P/L</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for tx in transactions %}
+          <tr>
+            <td>{{ tx.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+            <td><span class="status-pill">{{ tx.side }}</span></td>
+            <td><a class="ticker-chip ticker-link" href="{{ url_for('main.stock_detail_page', ticker=tx.ticker) }}">{{ tx.ticker }}</a></td>
+            <td>{{ tx.quantity }}</td>
+            <td>${{ tx.price }}</td>
+            <td>${{ tx.total }}</td>
+            <td class="{% if tx.realized_pnl and tx.realized_pnl > 0 %}metric-up{% elif tx.realized_pnl and tx.realized_pnl < 0 %}metric-down{% endif %}">
+              {% if tx.realized_pnl is not none %}${{ tx.realized_pnl }}{% else %}N/A{% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="7" class="empty-state">No transactions yet. Record your first trade from the portfolio page.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+{% endblock %}

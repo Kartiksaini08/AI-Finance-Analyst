@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="content-band">
+  <div class="container">
+    {% set notification_stats = namespace(unread=0) %}
+    {% for item in notifications %}
+      {% if not item.is_read %}
+        {% set notification_stats.unread = notification_stats.unread + 1 %}
+      {% endif %}
+    {% endfor %}
+    <section class="alerts-hero notifications-hero">
+      <div class="page-header-row alerts-hero-head">
+        <div>
+          <p class="eyebrow">Notification center</p>
+          <h1>Notifications</h1>
+          <p class="brief-text">Review triggered alerts, AI activity, watchlist events, and account-level updates in one calmer feed.</p>
+        </div>
+        <button class="btn btn-outline-primary" id="mark-all-read" type="button">Mark all read</button>
+      </div>
+      <div class="alerts-hero-strip">
+        <div>
+          <span>Unread</span>
+          <strong>{{ notification_stats.unread }}</strong>
+        </div>
+        <div>
+          <span>Total activity</span>
+          <strong>{{ notifications|length }}</strong>
+        </div>
+        <div>
+          <span>Triggered alerts</span>
+          <strong>{{ alert_history|length }}</strong>
+        </div>
+      </div>
+    </section>
+
+    <div id="notifications-status" class="inline-status d-none"></div>
+
+    <div class="notification-overview-grid">
+      <article class="decision-card decision-card-focus">
+        <span class="decision-label">Needs attention</span>
+        <strong>{% if notification_stats.unread %}{{ notification_stats.unread }} unread item(s){% else %}Inbox is clear{% endif %}</strong>
+        <p>{% if notification_stats.unread %}Unread notifications stay highlighted so you can quickly see what changed since your last visit.{% else %}Everything has been reviewed, so new app events will stand out right away.{% endif %}</p>
+      </article>
+      <article class="decision-card">
+        <span class="decision-label">Recent feed</span>
+        <strong>{% if notifications %}{{ notifications[0].category|title }} update{% else %}No activity yet{% endif %}</strong>
+        <p>{% if notifications %}Latest item: {{ notifications[0].title }}{% else %}Alerts, AI actions, and watchlist events will appear here once you start using them.{% endif %}</p>
+      </article>
+      <article class="decision-card">
+        <span class="decision-label">Alert archive</span>
+        <strong>{{ alert_history|length }} saved signal(s)</strong>
+        <p>Triggered alerts remain in history so you can verify what fired even after the toast disappears.</p>
+      </article>
+    </div>
+
+    <div class="dashboard-grid">
+      <section class="dashboard-panel">
+        <div class="panel-head">
+          <h2>Email alerts</h2>
+          <span class="panel-subtitle">Send an email when a price alert is triggered.</span>
+        </div>
+        <form id="email-preferences-form" class="notification-settings-form">
+          <div>
+            <label class="form-label" for="notification-email">Email address</label>
+            <input class="form-control" id="notification-email" type="email" value="{{ user_email or '' }}" placeholder="you@example.com">
+          </div>
+          <label class="notification-toggle">
+            <input id="email-alerts-toggle" type="checkbox" {% if email_alerts %}checked{% endif %}>
+            <span>Email me when alerts trigger</span>
+          </label>
+          <div class="form-action">
+            <button class="btn btn-primary" type="submit">Save settings</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="dashboard-panel">
+        <div class="panel-head">
+          <h2>Recent activity</h2>
+          <span class="panel-subtitle">Saved events from alerts, AI actions, watchlist updates, and transactions.</span>
+        </div>
+        <div class="notification-list" id="notification-list">
+          {% for item in notifications %}
+          <article class="notification-card notification-card-{{ item.category|lower }} {% if not item.is_read %}is-unread{% endif %}" data-id="{{ item.id }}">
+            <div class="notification-card-head">
+              <div>
+                <span class="status-pill">{{ item.category|title }}</span>
+                {% if not item.is_read %}<span class="notification-dot">Unread</span>{% endif %}
+              </div>
+              <span>{{ item.created_at.strftime("%Y-%m-%d %H:%M") }}</span>
+            </div>
+            <div class="notification-card-body">
+              <div>
+                <h2>{{ item.title }}</h2>
+                <p>{{ item.message }}</p>
+              </div>
+              <div class="notification-card-meta">
+                <span class="decision-label">Category</span>
+                <strong>{{ item.category|title }}</strong>
+              </div>
+            </div>
+            {% if not item.is_read %}
+            <button class="btn btn-sm btn-outline-primary mark-read-btn" type="button" data-id="{{ item.id }}">Mark as read</button>
+            {% endif %}
+          </article>
+          {% else %}
+          <div class="empty-panel actionable-empty">
+            <strong>No notifications yet</strong>
+            <span>Important app events will appear here once you use alerts, AI tools, and portfolio actions.</span>
+          </div>
+          {% endfor %}
+        </div>
+      </section>
+
+      <section class="dashboard-panel">
+        <div class="panel-head">
+          <h2>Alert history</h2>
+          <span class="panel-subtitle">Triggered alerts stay here even after the toast disappears.</span>
+        </div>
+        <div class="notification-list">
+          {% for alert in alert_history %}
+          <article class="notification-card notification-card-alert-history">
+            <div class="notification-card-head">
+              <div><span class="status-pill">Alert</span></div>
+              <span>{% if alert.triggered_at %}{{ alert.triggered_at.strftime("%Y-%m-%d %H:%M") }}{% else %}N/A{% endif %}</span>
+            </div>
+            <div class="notification-card-body">
+              <div>
+                <h2>{{ alert.ticker }} {{ alert.condition }} ${{ alert.target_price }}</h2>
+                <p>
+                  {% if alert.last_checked_price is not none %}
+                  Triggered at a last checked price of ${{ alert.last_checked_price }}.
+                  {% else %}
+                  This alert was triggered and archived.
+                  {% endif %}
+                </p>
+              </div>
+              <div class="notification-card-meta">
+                <span class="decision-label">Status</span>
+                <strong>Triggered</strong>
+              </div>
+            </div>
+          </article>
+          {% else %}
+          <div class="empty-panel actionable-empty">
+            <strong>No triggered alerts yet</strong>
+            <span>Triggered price alerts will be archived here.</span>
+          </div>
+          {% endfor %}
+        </div>
+      </section>
+    </div>
+  </div>
+</section>
+
+<script>
+function markNotificationCardRead(id) {
+  const card = document.querySelector(`.notification-card[data-id="${id}"]`);
+  if (!card) return;
+  card.classList.remove("is-unread");
+  const dot = card.querySelector(".notification-dot");
+  const button = card.querySelector(".mark-read-btn");
+  if (dot) dot.remove();
+  if (button) button.remove();
+}
+
+document.getElementById("mark-all-read").addEventListener("click", async function(){
+  setButtonLoading(this, true, "Updating...");
+  clearInlineStatus("#notifications-status");
+  try {
+    await apiFetchJson("/api/notifications/read", {
+      method: "POST",
+      body: JSON.stringify({})
+    });
+    document.querySelectorAll(".notification-card.is-unread").forEach(card => {
+      card.classList.remove("is-unread");
+      const dot = card.querySelector(".notification-dot");
+      const button = card.querySelector(".mark-read-btn");
+      if (dot) dot.remove();
+      if (button) button.remove();
+    });
+    showToast("All notifications marked as read", "success");
+  } catch (error) {
+    showInlineStatus("#notifications-status", error.message || "Failed to update notifications", "error");
+    showToast(error.message || "Failed to update notifications", "error");
+  } finally {
+    setButtonLoading(this, false);
+  }
+});
+
+document.querySelectorAll(".mark-read-btn").forEach(button => {
+  button.addEventListener("click", async function(){
+    clearInlineStatus("#notifications-status");
+    try {
+      await apiFetchJson("/api/notifications/read", {
+        method: "POST",
+        body: JSON.stringify({ id: this.dataset.id })
+      });
+      markNotificationCardRead(this.dataset.id);
+      showToast("Notification marked as read", "success");
+    } catch (error) {
+      showInlineStatus("#notifications-status", error.message || "Failed to update notification", "error");
+      showToast(error.message || "Failed to update notification", "error");
+    }
+  });
+});
+
+document.getElementById("email-preferences-form").addEventListener("submit", async function(e){
+  e.preventDefault();
+  const button = this.querySelector("button[type='submit']");
+  const email = document.getElementById("notification-email").value.trim();
+  const email_alerts = document.getElementById("email-alerts-toggle").checked;
+
+  setButtonLoading(button, true, "Saving...");
+  clearInlineStatus("#notifications-status");
+  try {
+    await apiFetchJson("/api/notification-preferences", {
+      method: "POST",
+      body: JSON.stringify({ email, email_alerts })
+    });
+    showToast("Email alert settings updated", "success");
+  } catch (error) {
+    showInlineStatus("#notifications-status", error.message || "Failed to save email settings", "error");
+    showToast(error.message || "Failed to save email settings", "error");
+  } finally {
+    setButtonLoading(button, false);
+  }
+});
+</script>
+{% endblock %}

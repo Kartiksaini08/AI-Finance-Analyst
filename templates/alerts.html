@@ -1,0 +1,200 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="content-band">
+  <div class="container">
+    {% set alert_stats = namespace(active=0, triggered=0) %}
+    {% for alert in alerts %}
+      {% if alert.is_active %}
+        {% set alert_stats.active = alert_stats.active + 1 %}
+      {% else %}
+        {% set alert_stats.triggered = alert_stats.triggered + 1 %}
+      {% endif %}
+    {% endfor %}
+    <section class="alerts-hero">
+      <div class="page-header-row alerts-hero-head">
+        <div>
+          <p class="eyebrow">Price monitor</p>
+          <h1>Alerts</h1>
+          <p class="brief-text">Create target levels, let background checks do the monitoring, and review triggered signals in one place.</p>
+        </div>
+        <button class="btn btn-primary" id="check-alerts" type="button">Run alert check</button>
+      </div>
+      <div class="alerts-hero-strip">
+        <div>
+          <span>Active alerts</span>
+          <strong>{{ alert_stats.active }}</strong>
+        </div>
+        <div>
+          <span>Triggered</span>
+          <strong>{{ alert_stats.triggered }}</strong>
+        </div>
+        <div>
+          <span>Workflow</span>
+          <strong>Entry, exit, and risk levels</strong>
+        </div>
+      </div>
+    </section>
+
+    <form id="alert-form" class="alert-form alert-form-panel">
+      <div>
+        <label class="form-label" for="ticker">Ticker</label>
+        <input class="form-control" id="ticker" placeholder="AAPL" data-stock-suggest="single" autocomplete="off" required>
+      </div>
+      <div>
+        <label class="form-label" for="condition">Condition</label>
+        <select class="form-control" id="condition">
+          <option value="ABOVE">Above</option>
+          <option value="BELOW">Below</option>
+        </select>
+      </div>
+      <div>
+        <label class="form-label" for="target_price">Target price</label>
+        <input class="form-control" id="target_price" type="number" step="0.01" placeholder="250" required>
+      </div>
+      <div class="form-action">
+        <button class="btn btn-success" type="submit">Create alert</button>
+      </div>
+    </form>
+
+    <div id="alerts-status" class="inline-status d-none"></div>
+
+    <div class="alert-overview-grid">
+      <article class="decision-card decision-card-focus">
+        <span class="decision-label">Closest to action</span>
+        <strong>
+          {% if alerts %}
+            {{ alerts[0].ticker }} {{ alerts[0].condition }} ${{ alerts[0].target_price }}
+          {% else %}
+            No alerts yet
+          {% endif %}
+        </strong>
+        <p>
+          {% if alerts %}
+            {% if alerts[0].last_checked_price is not none %}
+              Last checked at ${{ alerts[0].last_checked_price }}.
+            {% else %}
+              Waiting for the next market check.
+            {% endif %}
+          {% else %}
+            Create an entry, exit, or stop-loss level to start monitoring.
+          {% endif %}
+        </p>
+      </article>
+      <article class="decision-card">
+        <span class="decision-label">Monitoring now</span>
+        <strong>{{ alert_stats.active }} active</strong>
+        <p>These levels are still live and will trigger notifications when price crosses your condition.</p>
+      </article>
+      <article class="decision-card">
+        <span class="decision-label">Archived signals</span>
+        <strong>{{ alert_stats.triggered }} triggered</strong>
+        <p>Triggered alerts stay visible so you can review what fired and when.</p>
+      </article>
+    </div>
+
+    <div class="table-surface">
+      <table class="table app-table">
+        <thead>
+          <tr><th>Alert</th><th>Condition</th><th>Status</th><th>Market check</th><th>Triggered</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for alert in alerts %}
+          <tr>
+            <td>
+              <div class="table-primary-cell">
+                <span class="ticker-chip">{{ alert.ticker }}</span>
+                <span>Target ${{ alert.target_price }}</span>
+              </div>
+            </td>
+            <td>
+              <div class="table-value-stack">
+                <strong>{{ alert.condition }}</strong>
+                <span>{% if alert.condition == "ABOVE" %}Looking for upside breakout{% else %}Watching downside level{% endif %}</span>
+              </div>
+            </td>
+            <td>
+              <span class="table-badge {% if alert.is_active %}table-badge-calm{% else %}table-badge-warn{% endif %}">
+                {{ "Active" if alert.is_active else "Triggered" }}
+              </span>
+            </td>
+            <td>
+              <div class="table-value-stack">
+                <strong>{% if alert.last_checked_price is not none %}${{ alert.last_checked_price }}{% else %}N/A{% endif %}</strong>
+                <span>{% if alert.last_checked_price is not none %}Latest monitored price{% else %}No recent check yet{% endif %}</span>
+              </div>
+            </td>
+            <td>
+              <div class="table-value-stack">
+                <strong>{% if alert.triggered_at %}{{ alert.triggered_at.strftime("%Y-%m-%d %H:%M") }}{% else %}N/A{% endif %}</strong>
+                <span>{% if alert.triggered_at %}Signal archived{% else %}Still waiting{% endif %}</span>
+              </div>
+            </td>
+            <td><button class="btn btn-sm btn-danger delete-alert" data-id="{{ alert.id }}">Delete</button></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="7" class="empty-state">No alerts yet. Create your first price level above to start monitoring.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<script>
+document.getElementById("alert-form").addEventListener("submit", async function(e){
+  e.preventDefault();
+  const button = this.querySelector("button[type='submit']");
+  const ticker = document.getElementById("ticker").value.trim().toUpperCase();
+  const condition = document.getElementById("condition").value;
+  const target_price = document.getElementById("target_price").value;
+
+  setButtonLoading(button, true, "Creating...");
+  clearInlineStatus("#alerts-status");
+  try {
+    await apiFetchJson("/api/alerts", {
+      method: "POST",
+      body: JSON.stringify({ ticker, condition, target_price })
+    });
+    queueToastAndReload("Alert created");
+  } catch (error) {
+    showInlineStatus("#alerts-status", error.message || "Failed to create alert", "error");
+    showToast(error.message || "Failed to create alert", "error");
+  } finally {
+    setButtonLoading(button, false);
+  }
+});
+
+document.getElementById("check-alerts").addEventListener("click", async function(){
+  setButtonLoading(this, true, "Checking...");
+  clearInlineStatus("#alerts-status");
+  try {
+    const json = await apiFetchJson("/api/alerts/check", {
+      method: "POST",
+      body: JSON.stringify({})
+    });
+    queueToastAndReload(json.triggered.length ? `${json.triggered.length} alert(s) triggered` : "No alerts triggered", "info");
+  } catch (error) {
+    showInlineStatus("#alerts-status", error.message || "Failed to check alerts", "error");
+    showToast(error.message || "Failed to check alerts", "error");
+  } finally {
+    setButtonLoading(this, false);
+  }
+});
+
+document.querySelectorAll(".delete-alert").forEach(btn => {
+  btn.addEventListener("click", async function(){
+    clearInlineStatus("#alerts-status");
+    try {
+      await apiFetchJson("/api/alerts/delete", {
+        method: "POST",
+        body: JSON.stringify({ id: this.dataset.id })
+      });
+      queueToastAndReload("Alert deleted");
+    } catch (error) {
+      showInlineStatus("#alerts-status", error.message || "Failed to delete alert", "error");
+      showToast(error.message || "Failed to delete alert", "error");
+    }
+  });
+});
+</script>
+{% endblock %}

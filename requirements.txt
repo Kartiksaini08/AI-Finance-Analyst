@@ -1,0 +1,16 @@
+Flask==3.0.3
+Flask-SQLAlchemy==3.1.1
+Flask-Caching==2.3.1
+Flask-JWT-Extended==4.7.1
+Flask-Migrate==4.1.0
+psycopg[binary]==3.2.9
+python-dotenv==1.0.1
+pandas==2.2.3
+yfinance==1.2.0
+requests==2.32.5
+reportlab==4.4.4
+Markdown==3.9
+openai==2.24.0
+google-genai==1.47.0
+gunicorn==23.0.0
+pytest==8.3.5

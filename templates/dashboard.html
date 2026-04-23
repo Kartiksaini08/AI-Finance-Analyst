@@ -1,0 +1,384 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="content-band">
+  <div class="container">
+    <section class="dashboard-hero">
+      <div class="page-header-row dashboard-hero-head">
+        <div>
+          <p class="eyebrow">Your workspace</p>
+          <h1>Welcome back, <span>{{ username }}</span></h1>
+          <p class="brief-text">Your daily command center for portfolio health, research momentum, and the next action worth taking.</p>
+        </div>
+        <div class="header-actions">
+          <button class="btn btn-primary" id="briefing-btn" type="button">Generate briefing</button>
+          <a class="btn btn-primary" href="{{ url_for('portfolio.portfolio_page') }}">Record transaction</a>
+          <a class="btn btn-outline-primary" href="{{ url_for('portfolio.watchlist_page') }}">Open watchlist</a>
+        </div>
+      </div>
+      <p class="section-subtitle">Shortcuts: press `c` to open the AI analyst, or `/` to jump to search when a ticker field is available.</p>
+      <div class="dashboard-hero-strip">
+        <div>
+          <span>Portfolio value</span>
+          <strong>${{ portfolio.total_value }}</strong>
+        </div>
+        <div>
+          <span>Holdings</span>
+          <strong>{{ portfolio.holdings_count }}</strong>
+        </div>
+        <div>
+          <span>Risk profile</span>
+          <strong>{{ portfolio.risk_label }}</strong>
+        </div>
+        <div>
+          <span>AI history</span>
+          <strong>{{ recent_history|length }} recent notes</strong>
+        </div>
+      </div>
+    </section>
+
+    {% set onboarding_done = portfolio.holdings_count > 0 and watchlist_count > 0 and (active_alerts or triggered_alerts) %}
+    {% if not onboarding_done %}
+    <section class="onboarding-panel">
+      <div>
+        <p class="eyebrow">Getting started</p>
+        <h2>Build your analyst workspace in a few steps.</h2>
+      </div>
+      <div class="onboarding-steps">
+        <a class="onboarding-step {% if portfolio.holdings_count > 0 %}done{% endif %}" href="{{ url_for('portfolio.portfolio_page') }}">
+          <strong>Record a holding</strong>
+          <span>{% if portfolio.holdings_count > 0 %}Portfolio started{% else %}Add your first buy transaction{% endif %}</span>
+        </a>
+        <a class="onboarding-step {% if watchlist_count > 0 %}done{% endif %}" href="{{ url_for('portfolio.watchlist_page') }}">
+          <strong>Add watchlist tickers</strong>
+          <span>{% if watchlist_count > 0 %}Watchlist ready{% else %}Track names before buying{% endif %}</span>
+        </a>
+        <a class="onboarding-step {% if active_alerts or triggered_alerts %}done{% endif %}" href="{{ url_for('portfolio.alerts_page') }}">
+          <strong>Create a price alert</strong>
+          <span>{% if active_alerts or triggered_alerts %}Alerts configured{% else %}Monitor an entry or exit level{% endif %}</span>
+        </a>
+        <button class="onboarding-step" type="button" id="open-chat-step">
+          <strong>Ask the AI assistant</strong>
+          <span>Review risk, P/L, or next steps</span>
+        </button>
+      </div>
+    </section>
+    {% endif %}
+
+    <div class="quick-actions">
+      <a href="{{ url_for('portfolio.portfolio_page') }}">Record transaction</a>
+      <a href="{{ url_for('main.compare_page') }}">Compare stocks</a>
+      <a href="{{ url_for('portfolio.alerts_page') }}">Create alert</a>
+      <button id="quick-briefing-btn" type="button">Generate briefing</button>
+    </div>
+
+    <div class="dashboard-metrics">
+      <div>
+        <span>Total value</span>
+        <strong>${{ portfolio.total_value }}</strong>
+      </div>
+      <div>
+        <span>Holdings</span>
+        <strong>{{ portfolio.holdings_count }}</strong>
+      </div>
+      <div>
+        <span>Watchlist</span>
+        <strong>{{ watchlist_count }}</strong>
+      </div>
+      <div>
+        <span>Risk</span>
+        <strong>{{ portfolio.risk_score }}</strong>
+      </div>
+      <div>
+        <span>Unrealized P/L</span>
+        <strong class="{% if portfolio.total_unrealized_pnl and portfolio.total_unrealized_pnl > 0 %}metric-up{% elif portfolio.total_unrealized_pnl and portfolio.total_unrealized_pnl < 0 %}metric-down{% endif %}">
+          {% if portfolio.total_unrealized_pnl is not none %}${{ portfolio.total_unrealized_pnl }}{% else %}N/A{% endif %}
+        </strong>
+      </div>
+      <div>
+        <span>Total return</span>
+        <strong class="{% if portfolio.total_return_pct and portfolio.total_return_pct > 0 %}metric-up{% elif portfolio.total_return_pct and portfolio.total_return_pct < 0 %}metric-down{% endif %}">{% if portfolio.total_return_pct is not none %}{{ portfolio.total_return_pct }}%{% else %}N/A{% endif %}</strong>
+      </div>
+    </div>
+
+    <div id="briefing-panel" class="analysis-result d-none">
+      <h3>AI daily briefing</h3>
+      <div id="briefing-status" class="inline-status d-none"></div>
+      <div id="briefing-text" class="rich-ai-text"></div>
+    </div>
+
+    <div class="dashboard-grid">
+      <section class="dashboard-panel">
+        <div class="panel-head">
+          <h2>Portfolio value</h2>
+          <a href="{{ url_for('portfolio.portfolio_page') }}">Portfolio</a>
+        </div>
+        {% if portfolio.holdings %}
+        <div class="chart-box"><canvas id="dashboardHoldingChart"></canvas></div>
+        {% else %}
+        <div class="empty-panel actionable-empty">
+          <strong>No holdings yet</strong>
+          <span>Record your first buy to unlock charts, allocation, and P/L.</span>
+          <a class="btn btn-primary" href="{{ url_for('portfolio.portfolio_page') }}">Record transaction</a>
+        </div>
+        {% endif %}
+      </section>
+
+      <section class="dashboard-panel">
+        <div class="panel-head">
+          <h2>Alerts</h2>
+          <a href="{{ url_for('portfolio.alerts_page') }}">Manage</a>
+        </div>
+        {% if active_alerts or triggered_alerts %}
+        <div class="mini-list">
+          {% for alert in active_alerts %}
+          <div class="mini-row">
+            <span class="ticker-chip">{{ alert.ticker }}</span>
+            <div>
+              <strong>{{ alert.condition }} ${{ alert.target_price }}</strong>
+              <span>Active{% if alert.last_checked_price is not none %} - last ${{ alert.last_checked_price }}{% endif %}</span>
+            </div>
+          </div>
+          {% endfor %}
+          {% for alert in triggered_alerts %}
+          <div class="mini-row">
+            <span class="ticker-chip">{{ alert.ticker }}</span>
+            <div>
+              <strong>Triggered at ${{ alert.target_price }}</strong>
+              <span>{% if alert.triggered_at %}{{ alert.triggered_at.strftime("%Y-%m-%d") }}{% else %}Recently{% endif %}</span>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-panel actionable-empty">
+          <strong>No alerts yet</strong>
+          <span>Create a target price monitor for a holding or watchlist ticker.</span>
+          <a class="btn btn-primary" href="{{ url_for('portfolio.alerts_page') }}">Create alert</a>
+        </div>
+        {% endif %}
+        <button class="btn btn-outline-primary alert-check-btn" id="dashboard-check-alerts" type="button">Check alerts</button>
+      </section>
+    </div>
+
+    <div class="dashboard-grid">
+      <section class="dashboard-panel">
+        <div class="panel-head">
+          <h2>Portfolio analytics</h2>
+          <span class="status-pill">{{ portfolio.risk_label }}</span>
+        </div>
+        {% if portfolio.holdings %}
+        <div class="analytics-list">
+          <div>
+            <span>Largest holding</span>
+            <strong>{{ portfolio.largest_holding.ticker }} · {{ portfolio.largest_holding.allocation_pct }}%</strong>
+          </div>
+          <div>
+            <span>Average beta</span>
+            <strong>{{ portfolio.average_beta }}</strong>
+          </div>
+          <div>
+            <span>Top sector</span>
+            <strong>{{ portfolio.sector_exposure[0].sector if portfolio.sector_exposure else 'N/A' }}</strong>
+          </div>
+          <div>
+            <span>Worst performer</span>
+            <strong>{{ portfolio.worst_performer.ticker if portfolio.worst_performer else 'N/A' }}</strong>
+          </div>
+        </div>
+        <div class="allocation-list">
+          {% for item in portfolio.holdings[:5] %}
+          <div class="allocation-row">
+            <div>
+              <strong><a class="ticker-link" href="{{ url_for('main.stock_detail_page', ticker=item.ticker) }}">{{ item.ticker }}</a></strong>
+              <span>${{ item.value }} · {{ item.allocation_pct }}%</span>
+            </div>
+            <div class="allocation-track"><span style="width: {{ item.allocation_pct }}%"></span></div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-panel actionable-empty">
+          <strong>Analytics need holdings</strong>
+          <span>Once you record positions, this panel tracks concentration and risk.</span>
+          <a class="btn btn-primary" href="{{ url_for('portfolio.portfolio_page') }}">Add holding</a>
+        </div>
+        {% endif %}
+      </section>
+
+      <section class="dashboard-panel">
+        <div class="panel-head">
+          <h2>Watchlist</h2>
+          <a href="{{ url_for('portfolio.watchlist_page') }}">View all</a>
+        </div>
+        {% if watchlist_preview %}
+        <div class="mini-list">
+          {% for item in watchlist_preview %}
+          <div class="mini-row">
+            <a class="ticker-chip ticker-link" href="{{ url_for('main.stock_detail_page', ticker=item.ticker) }}">{{ item.ticker }}</a>
+            <div>
+              <strong>{% if item.price and item.price != 'N/A' %}${{ item.price }}{% else %}N/A{% endif %}</strong>
+              <span>{{ item.change_pct }}{% if item.change_pct != 'N/A' %}%{% endif %}</span>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-panel actionable-empty">
+          <strong>No watchlist yet</strong>
+          <span>Add tickers you want to research or monitor.</span>
+          <a class="btn btn-primary" href="{{ url_for('portfolio.watchlist_page') }}">Add ticker</a>
+        </div>
+        {% endif %}
+      </section>
+
+      <section class="dashboard-panel">
+        <div class="panel-head">
+          <h2>Sector exposure</h2>
+          <a href="{{ url_for('portfolio.portfolio_page') }}">Details</a>
+        </div>
+        {% if portfolio.sector_exposure %}
+        <div class="allocation-list">
+          {% for sector in portfolio.sector_exposure[:5] %}
+          <div class="allocation-row">
+            <div>
+              <strong>{{ sector.sector }}</strong>
+              <span>${{ sector.value }} · {{ sector.allocation_pct }}%</span>
+            </div>
+            <div class="allocation-track"><span style="width: {{ sector.allocation_pct }}%"></span></div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-panel actionable-empty">
+          <strong>No sector exposure yet</strong>
+          <span>Sector charts appear after you record holdings.</span>
+          <a class="btn btn-primary" href="{{ url_for('portfolio.portfolio_page') }}">Record transaction</a>
+        </div>
+        {% endif %}
+      </section>
+
+      <section class="dashboard-panel">
+        <div class="panel-head">
+          <h2>Recent AI history</h2>
+          <a href="{{ url_for('main.history_page') }}">View all</a>
+        </div>
+        {% if recent_history %}
+        <div class="mini-list">
+          {% for item in recent_history %}
+          <div class="mini-row">
+            <a class="ticker-chip ticker-link" href="{{ url_for('main.stock_detail_page', ticker=item.ticker) }}">{{ item.ticker }}</a>
+            <div>
+              <strong>{{ item.created_at.strftime("%Y-%m-%d") }}</strong>
+              <span class="ai-snippet">{{ item.analysis[:90] }}{% if item.analysis|length > 90 %}...{% endif %}</span>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-panel actionable-empty">
+          <strong>No AI history yet</strong>
+          <span>Analyze a stock to save your first AI research note.</span>
+          <a class="btn btn-primary" href="{{ url_for('main.index') }}">Analyze stock</a>
+        </div>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+</section>
+
+<script>
+const dashboardHoldings = {{ portfolio.holdings|tojson }};
+const dashboardColors = ["#0f766e", "#16834a", "#d94841", "#b7791f", "#315f72", "#7a5c9a", "#4f6f52", "#8b4e55"];
+let dashboardChartsRendered = false;
+
+async function renderDashboardCharts() {
+  const chartBox = document.getElementById("dashboardHoldingChart")?.closest(".chart-box");
+  if (!chartBox || dashboardChartsRendered) return;
+
+  chartBox.classList.add("is-loading");
+  await loadChartJs();
+
+  new Chart(document.getElementById("dashboardHoldingChart"), {
+    type: "bar",
+    data: {
+      labels: dashboardHoldings.map(item => item.ticker),
+      datasets: [{
+        label: "Market value",
+        data: dashboardHoldings.map(item => item.value),
+        backgroundColor: dashboardColors
+      }]
+    },
+    options: { responsive: true, maintainAspectRatio: false }
+  });
+
+  dashboardChartsRendered = true;
+  chartBox.classList.remove("is-loading");
+}
+
+renderWhenVisible(document.getElementById("dashboardHoldingChart"), function(){
+  renderDashboardCharts().catch(function(error){
+    const chartBox = document.getElementById("dashboardHoldingChart")?.closest(".chart-box");
+    if (chartBox) chartBox.classList.remove("is-loading");
+    showToast(error.message || "Failed to load dashboard chart", "error");
+  });
+});
+
+async function generateBriefing(button) {
+  const panel = document.getElementById("briefing-panel");
+  const text = document.getElementById("briefing-text");
+  const status = document.getElementById("briefing-status");
+  panel.classList.remove("d-none");
+  setPanelLoading(panel, true, "Building your daily briefing...");
+  clearInlineStatus(status);
+  text.innerHTML = renderSkeletonParagraph(6);
+  setButtonLoading(button, true, "Generating...");
+
+  try {
+    const json = await apiFetchJson("/api/daily-briefing", {
+      method: "POST",
+      body: JSON.stringify({})
+    }, { timeoutMs: 45000 });
+    text.innerHTML = formatRichAiText(json.briefing);
+    showToast("Briefing ready", "success");
+  } catch (error) {
+    text.innerHTML = "";
+    showInlineStatus(status, error.message || "Failed to generate briefing", "error");
+    showToast(error.message || "Failed to generate briefing", "error");
+  } finally {
+    setPanelLoading(panel, false);
+    setButtonLoading(button, false);
+  }
+}
+
+document.getElementById("briefing-btn").addEventListener("click", function(){
+  generateBriefing(this);
+});
+
+document.getElementById("quick-briefing-btn").addEventListener("click", function(){
+  generateBriefing(this);
+});
+
+const openChatStep = document.getElementById("open-chat-step");
+if (openChatStep) {
+  openChatStep.addEventListener("click", function(){
+    const chatButton = document.getElementById("floating-chat-button");
+    if (chatButton) chatButton.click();
+  });
+}
+
+document.getElementById("dashboard-check-alerts").addEventListener("click", async function(){
+  setButtonLoading(this, true, "Checking...");
+  try {
+    const json = await apiFetchJson("/api/alerts/check", {
+      method: "POST",
+      body: JSON.stringify({})
+    });
+    queueToastAndReload(json.triggered.length ? `${json.triggered.length} alert(s) triggered` : "No alerts triggered", "info");
+  } catch (error) {
+    showToast(error.message || "Failed to check alerts", "error");
+  } finally {
+    setButtonLoading(this, false);
+  }
+});
+</script>
+{% endblock %}
