@@ -7,7 +7,30 @@ The project started as a monolithic Flask app and was progressively rebuilt into
 ## Live Demo
 
 - GitHub repository: [AI-Finance-Analyst](https://github.com/Kartiksaini08/AI-Finance-Analyst)
-- Public app: Coming soon
+- Public app: [https://ai-finance-analyst.onrender.com/](https://ai-finance-analyst.onrender.com/)
+
+## Screenshots
+
+### Home
+![Home page](docs/screenshots/home.png)
+
+### Dashboard
+![Dashboard](docs/screenshots/dashboard.png)
+
+### Compare Stocks
+![Compare stocks](docs/screenshots/compare.png)
+
+### Watchlist Ranking
+![Watchlist](docs/screenshots/watchlist.png)
+
+### Portfolio Analytics
+![Portfolio](docs/screenshots/portfolio.png)
+
+### Transactions
+![Transactions](docs/screenshots/transactions.png)
+
+### AI Chat Assistant
+![AI chat](docs/screenshots/ai-chat.png)
 
 ## Resume-Style Impact Summary
 
@@ -23,16 +46,6 @@ The project started as a monolithic Flask app and was progressively rebuilt into
 - Added quote caching, last-known-good stale fallback handling, and batched quote reads to improve resilience under market API rate limits
 - Hardened the app for deployment with Docker, Gunicorn, health endpoints, startup validation, secure production config, and lightweight rate limiting
 - Added automated tests covering auth, portfolio flows, alerts, stock detail, rebalancing, market data cache behavior, and production hardening
-
-## Product Preview
-
-Screenshots can be added here after public deployment. The best images to include will be:
-
-- Dashboard overview
-- Portfolio analytics and charts
-- Watchlist ranking
-- Stock comparison page
-- Floating AI analyst chat
 
 ## Architecture At A Glance
 
@@ -250,8 +263,7 @@ This project reflects more than feature implementation. It shows iterative produ
 ## Roadmap
 
 ### Near-Term
-- Deploy the app publicly with managed PostgreSQL and environment-based secret management
-- Add real product screenshots and a live demo link to the repository
+- Continue refining the deployed experience with stronger onboarding and clearer first-session guidance
 - Improve market-data resilience further with stronger provider strategy and background quote refresh
 
 ### Product Expansion
